@@ -8,20 +8,26 @@ def calculate_efficiency_score(
     baseline_latency_ms: int,
     candidate_latency_ms: int,
     baseline_token_cost: float,
-    candidate_token_cost: float
+    candidate_token_cost: float,
 ) -> float:
     """
     Computes efficiency score: normalized latency reduction + token cost reduction.
     """
-    lat_delta = (baseline_latency_ms - candidate_latency_ms) / max(1, baseline_latency_ms)
-    cost_delta = (baseline_token_cost - candidate_token_cost) / max(0.0001, baseline_token_cost)
+    lat_delta = (
+        (baseline_latency_ms - candidate_latency_ms) / baseline_latency_ms
+        if baseline_latency_ms
+        else 0
+    )
+    cost_delta = (
+        (baseline_token_cost - candidate_token_cost) / baseline_token_cost
+        if baseline_token_cost and candidate_token_cost is not None
+        else 0
+    )
     return round(float(0.5 * lat_delta + 0.5 * cost_delta), 3)
 
 
 def rank_promoted_candidates(
-    candidates: List[Dict[str, Any]],
-    baseline_benchmark_passed: int,
-    baseline_holdout_passed: int
+    candidates: List[Dict[str, Any]], baseline_benchmark_passed: int, baseline_holdout_passed: int
 ) -> List[Dict[str, Any]]:
     """
     Hierarchical Quality-First Ranking Policy:
@@ -32,6 +38,7 @@ def rank_promoted_candidates(
 
     Quality ALWAYS dominates; efficiency is purely a tie-breaker.
     """
+
     def ranking_key(c: Dict[str, Any]):
         holdout_delta = (c.get("holdout_passed") or 0) - baseline_holdout_passed
         benchmark_delta = (c.get("benchmark_passed") or 0) - baseline_benchmark_passed
@@ -46,8 +53,6 @@ def rank_promoted_candidates(
 
     # Assign transparent ranking scores
     for rank, c in enumerate(sorted_candidates, 1):
-        holdout_delta = (c.get("holdout_passed") or 0) - baseline_holdout_passed
-        benchmark_delta = (c.get("benchmark_passed") or 0) - baseline_benchmark_passed
-        c["ranking_score"] = round(float(holdout_delta * 10.0 + benchmark_delta * 5.0 + c.get("efficiency_score", 0.0)), 2)
+        c["ranking_score"] = float(len(sorted_candidates) - rank + 1)
 
     return sorted_candidates

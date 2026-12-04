@@ -1,0 +1,30 @@
+{
+  "status": "historical_simulation_or_unvalidated_fixture",
+  "empirical_performance_verified": false,
+  "human_study_verified": false,
+  "provider_cost_verified": false,
+  "note": "Existing result filenames do not establish actual model or human execution. Original files are preserved; none are production gate evidence. Holdout queries include repeats and lack reviewed explicit assertions. Register new reviewed versioned datasets for current evaluations.",
+  "files": [
+    "ablation_real_llm.json",
+    "ablation_results.json",
+    "candidate_blindness_audit.json",
+    "ci_audit.json",
+    "cost_analysis.json",
+    "execution_trace_audit.json",
+    "financial_audit.json",
+    "hardcoding_audit.json",
+    "holdout_dataset_sealed.json",
+    "holdout_dataset_sealed_b.json",
+    "holdout_independence_audit.json",
+    "holdout_manifest.json",
+    "human_eval_audit.json",
+    "human_eval_results.json",
+    "leakage_audit.json",
+    "mcnemar_audit.json",
+    "negative_control_real_llm.json",
+    "negative_control_results.json",
+    "raw_metric_reconciliation.json",
+    "real_llm_results.json",
+    "research_results.json"
+  ]
+}

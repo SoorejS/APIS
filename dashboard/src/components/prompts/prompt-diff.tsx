@@ -1,9 +1,7 @@
-import { cn } from "@/lib/utils";
-
 interface PromptDiffProps {
   added?: string[];
   removed?: string[];
-  modified?: string[];
+  modified?: (string | { before: string; after: string })[];
 }
 
 export function PromptDiff({ added = [], removed = [], modified = [] }: PromptDiffProps) {
@@ -29,7 +27,7 @@ export function PromptDiff({ added = [], removed = [], modified = [] }: PromptDi
           {modified.map((line, i) => (
             <div key={`mod-${i}`} className="flex items-start text-amber-600 dark:text-amber-400 bg-amber-500/10 dark:bg-amber-900/20 px-2 py-0.5 rounded">
               <span className="mr-4 select-none opacity-50">~</span>
-              <span className="whitespace-pre-wrap">{line}</span>
+              <span className="whitespace-pre-wrap">{typeof line === "string" ? line : <><del className="block">{line.before}</del><ins className="block">{line.after}</ins></>}</span>
             </div>
           ))}
         </div>

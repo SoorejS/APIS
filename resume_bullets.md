@@ -1,27 +1,11 @@
-# APIS - Resume Bullet Points
+# APIS implementation notes for resume use
 
-To maximize signal for top-tier tech companies, do not focus on "prompt engineering." Instead, frame APIS as a robust, distributed infrastructure project addressing reliability and MLOps challenges.
+Use only statements that accurately describe your own contribution. The repository implements the following features; production deployment and performance improvements require separate evidence.
 
-## Persona 1: Backend / Systems Software Engineer
-*Focus: API design, database schemas, safe deployments, latency, and system architecture.*
+- Implemented a FastAPI inference gateway with versioned prompts, namespace-scoped credentials, explicit provider fallback, bounded requests and attributable failure records.
+- Integrated SQL-backed background jobs with leases, bounded retries and recoverable task state for analysis, prompt iteration and evaluation.
+- Connected paired output evaluation to staged 10%, 25% and 50% canary rollout, with activation gated on observed traffic and reviewed quality signals.
+- Built a Next.js dashboard for stored runtime telemetry, benchmark review, optimizer jobs and persisted comparisons, with server-side credentials and an operator allowlist.
+- Added isolated backend regression tests, browser integration tests and migration checks that preserve populated database records.
 
-- **Designed and deployed a continuous deployment (CI/CD) system for LLM prompts**, implementing traffic-splitting canary rollouts (10/25/100%) and automated rollback mechanisms via a FastAPI and PostgreSQL backend.
-- **Architected a real-time observability pipeline** to monitor LLM latency and parse exceptions, reducing Mean Time To Recovery (MTTR) for model degradation from hours to under 2 hours by automatically isolating failing configurations.
-- **Built an adaptive inference gateway** supporting seamless traffic routing and failover across OpenAI, Anthropic, and Local models, maintaining 99.9% uptime during simulated upstream API outages.
-- **Engineered a comprehensive Next.js 14 telemetry dashboard** utilizing React Query and Recharts, providing granular visualization of system drift and A/B test performance over 12,000+ interactions.
-
-## Persona 2: AI / Machine Learning Engineer
-*Focus: Evaluation, synthetic data, hallucination detection, LLM-as-a-judge.*
-
-- **Developed a self-healing LLM infrastructure (APIS)** that leverages production telemetry (thumbs-down ratios, parse errors) to automatically generate and evaluate candidate prompts via an LLM-as-a-judge pipeline.
-- **Achieved a 95.7% reduction in hallucinations** during a 14-day controlled synthetic evaluation (N=12,000) by implementing automated drift detection and closed-loop prompt optimization.
-- **Engineered a proactive drift detection system** that continuously aggregates execution metrics, automatically identifying when base models begin to ignore constraints or suffer from verbosity degradation.
-- **Led the benchmarking and evaluation strategy**, designing deterministic synthetic environments across 4 enterprise domains to rigorously prove the superiority of adaptive prompt routing over static deployments.
-
-## Persona 3: Founding Engineer / Product Engineer
-*Focus: End-to-end delivery, zero-to-one velocity, solving actual business pain, full-stack capability.*
-
-- **Built and launched an enterprise-grade LLM observability platform (APIS)** from scratch, spanning a Python/FastAPI backend, PostgreSQL schema, and a polished Next.js 14 frontend optimized for deep developer experience.
-- **Solved the 'prompt drift' problem for production AI systems** by designing an automated feedback loop that captures user sentiment and heals broken LLM behaviors without human intervention.
-- **Proved product value through rigorous simulation**, running a 12,000-interaction controlled evaluation that demonstrated a 48% improvement in correctness and a 100% success rate in catching bad rollouts.
-- **Structured the repository as an investor-ready flagship project**, establishing rigorous CI/CD principles, complete architectural documentation, and a highly polished open-source footprint.
+Do not reuse the earlier simulation-era claims about uptime, hallucination reduction, recovery time, revenue, adoption or production deployment. Current validation and its limits are recorded in [the remediation report](audit/remediation/REMEDIATION_REPORT.md).

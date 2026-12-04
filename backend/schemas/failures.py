@@ -1,10 +1,11 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 from uuid import UUID
 
 
 # ── Failure Pattern Schemas ──────────────────────────────────────────────────
+
 
 class FailurePatternOut(BaseModel):
     id: UUID
@@ -24,11 +25,11 @@ class FailurePatternOut(BaseModel):
     is_demo: bool = False
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ── Living Benchmark Case Schemas ──────────────────────────────────────────
+
 
 class LivingBenchmarkCaseOut(BaseModel):
     id: UUID
@@ -47,8 +48,7 @@ class LivingBenchmarkCaseOut(BaseModel):
     is_demo: bool
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class BenchmarkSuiteOut(BaseModel):
@@ -61,11 +61,11 @@ class BenchmarkSuiteOut(BaseModel):
     created_at: Optional[datetime] = None
     cases: Optional[List[LivingBenchmarkCaseOut]] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ── Analysis Job Schemas ──────────────────────────────────────────────────
+
 
 class AnalysisJobCreate(BaseModel):
     namespace_id: UUID
@@ -88,17 +88,17 @@ class AnalysisJobOut(BaseModel):
     created_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ── Evaluation Schemas ────────────────────────────────────────────────────
+
 
 class BenchmarkEvaluationRequest(BaseModel):
     namespace_id: UUID
     prompt_version_id: UUID
     suite_id: UUID
-    model_name: Optional[str] = "gemini-2.5-flash"
+    model_name: Optional[str] = Field(default=None, max_length=100)
 
 
 class BenchmarkEvaluationCaseResult(BaseModel):

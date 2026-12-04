@@ -1,81 +1,61 @@
-import logging
-from typing import Dict, Any, List
-from sqlalchemy.orm import Session
-from backend.models.models import BenchmarkSuite, LivingBenchmarkCase
-from backend.services.holdout_evaluator import evaluate_prompt_against_case
-
-logger = logging.getLogger(__name__)
+import json
+from backend.services.real_llm_engine import RealLLMExecutionEngine
+from backend.services.real_llm_evaluator import evaluate_real_llm_execution
+from backend.schemas.evaluation_cases import validate_case_spec
 
 
-def evaluate_candidate_on_living_benchmark(
-    prompt_content: str,
-    suite: BenchmarkSuite
-) -> Dict[str, Any]:
-    """
-    Genuine case-by-case evaluator executing a candidate prompt across all cases
-    in an immutable BenchmarkSuite.
-
-    REMOVES ALL SYNTHETIC FORMULAS AND MULTIPLIERS.
-    """
-    cases = suite.cases if suite else []
-    total = len(cases)
-    if total == 0:
-        return {
-            "passed_count": 0,
-            "total_count": 0,
-            "overall_score": 0.0,
-            "regression_score": 0.0,
-            "edge_case_score": 0.0,
-            "hard_negative_score": 0.0,
-            "per_pattern_breakdown": {}
-        }
-
-    passed_count = 0
-    per_archetype = {"regression": [0, 0], "edge_case": [0, 0], "hard_negative": [0, 0]}
-    per_pattern = {}
-
+def evaluate_candidate_on_living_benchmark(prompt_content, suite, engine=None):
+    cases = list(suite.cases) if suite and not suite.is_demo else []
+    if any(not c.is_validated or c.is_demo for c in cases):
+        raise ValueError("Every case must be reviewed and belong to a production suite")
+    if not cases:
+        raise ValueError("At least one validated production benchmark case is required")
+    engine = engine or RealLLMExecutionEngine()
+    evidence = []
+    by_arch = {}
+    by_pattern = {}
     for c in cases:
-        arch = c.archetype or "regression"
-        pat_id = str(c.pattern_id) if c.pattern_id else "unassigned"
-
-        per_archetype.setdefault(arch, [0, 0])
-        per_pattern.setdefault(pat_id, [0, 0])
-
-        per_archetype[arch][1] += 1
-        per_pattern[pat_id][1] += 1
-
-        case_dict = {
-            "category": "multi_entity" if "order" in c.input_prompt.lower() and (" and " in c.input_prompt.lower() or "," in c.input_prompt.lower())
-                        else "policy_boundary" if "policy" in c.input_prompt.lower() or c.archetype == "hard_negative"
-                        else "discontinued_sku" if "pro-20" in c.input_prompt.lower() or "legacy" in c.input_prompt.lower()
-                        else "json_extraction" if "json" in c.input_prompt.lower()
-                        else "invalid_cancellation" if "cancel" in c.input_prompt.lower()
-                        else "standard_query",
-            "archetype": c.archetype,
+        try:
+            expected = json.loads(c.expected_output_criteria)
+        except ValueError:
+            raise ValueError(
+                "Validated benchmark assertions must contain a structured JSON specification"
+            ) from None
+        if not isinstance(expected, dict):
+            raise ValueError("Validated benchmark assertions must be an object")
+        case = {
             "query": c.input_prompt,
-            "negative_constraint": c.negative_constraint
+            "assertion_type": c.assertion_type,
+            "expected": expected,
+            "category": expected.get("category"),
+            "negative_constraint": c.negative_constraint,
         }
-
-        is_passed = evaluate_prompt_against_case(prompt_content, case_dict)
-        if is_passed:
-            passed_count += 1
-            per_archetype[arch][0] += 1
-            per_pattern[pat_id][0] += 1
-
-    overall_score = round((passed_count / max(1, total)) * 100.0, 2)
-    regr_score = round((per_archetype["regression"][0] / max(1, per_archetype["regression"][1])) * 100.0, 2)
-    edge_score = round((per_archetype["edge_case"][0] / max(1, per_archetype["edge_case"][1])) * 100.0, 2)
-    hn_score = round((per_archetype["hard_negative"][0] / max(1, per_archetype["hard_negative"][1])) * 100.0, 2)
-
+        validate_case_spec(case)
+        execution = engine.execute_chat_completion(prompt_content, c.input_prompt)
+        if execution.get("simulation"):
+            raise ValueError("Simulation cannot satisfy a benchmark gate")
+        passed, reason = evaluate_real_llm_execution(execution, case)
+        evidence.append(
+            {"case_id": str(c.id), "passed": passed, "reason": reason, "execution": execution}
+        )
+        for dest, key in [(by_arch, c.archetype), (by_pattern, str(c.pattern_id))]:
+            pair = dest.setdefault(key, [0, 0])
+            pair[0] += int(passed)
+            pair[1] += 1
+    count = sum(item["passed"] for item in evidence)
     return {
-        "passed_count": passed_count,
-        "total_count": total,
-        "overall_score": overall_score,
-        "regression_score": regr_score,
-        "edge_case_score": edge_score,
-        "hard_negative_score": hn_score,
-        "per_pattern_breakdown": {
-            pid: round((val[0] / max(1, val[1])) * 100.0, 1)
-            for pid, val in per_pattern.items()
-        }
+        "passed_count": count,
+        "total_count": len(cases),
+        "overall_score": 100 * count / len(cases),
+        **{
+            f"{key}_score": 100 * by_arch.get(arch, [0, 1])[0] / by_arch.get(arch, [0, 1])[1]
+            for key, arch in [
+                ("regression", "regression"),
+                ("edge_case", "edge_case"),
+                ("hard_negative", "hard_negative"),
+            ]
+        },
+        "hard_negative_passed": by_arch.get("hard_negative", [0, 0])[0],
+        "per_pattern_breakdown": {k: 100 * v[0] / v[1] for k, v in by_pattern.items()},
+        "evidence": evidence,
     }

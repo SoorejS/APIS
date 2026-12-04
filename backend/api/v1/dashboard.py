@@ -1,505 +1,455 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from datetime import datetime, timedelta
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
-from datetime import datetime, timedelta, timezone
-from typing import Dict, Any, List
-
+from sqlalchemy.orm import Session
 from backend.db.database import get_db
+from backend.core.time import utcnow, aware, rfc3339
 from backend.models.models import (
-    Interaction, PromptNamespace, PromptVersion, 
-    PromptDeployment, DriftAlert, FeedbackSignal
+    Interaction,
+    PromptNamespace,
+    PromptVersion,
+    PromptDeployment,
+    DriftAlert,
+    FeedbackSignal,
+    DurableTask,
 )
+from backend.services.feedback_metrics import trusted_feedback
 
 router = APIRouter()
 
-@router.get("/overview", response_model=Dict[str, Any])
+
+def interaction_query(db, namespace_id=None, provider=None, start_date=None, end_date=None):
+    start = aware(start_date) if start_date else utcnow() - timedelta(days=7)
+    end = aware(end_date) if end_date else utcnow()
+    if start > end or (end - start).days > 366:
+        raise HTTPException(422, "Use an ordered time range of no more than 366 days")
+    query = db.query(Interaction).filter(
+        Interaction.created_at >= start,
+        Interaction.created_at <= end,
+        Interaction.status.in_(["succeeded", "failed"]),
+    )
+    if namespace_id:
+        query = query.filter_by(namespace_id=namespace_id)
+    if provider:
+        if provider not in {"openai", "gemini", "claude", "ollama"}:
+            raise HTTPException(422, "Unknown provider")
+        query = query.filter_by(provider=provider)
+    return query, start, end
+
+
+def grouped_requests(query):
+    return [
+        {"time": str(day), "requests": count}
+        for day, count in query.with_entities(
+            func.date(Interaction.created_at), func.count(Interaction.id)
+        )
+        .group_by(func.date(Interaction.created_at))
+        .order_by(func.date(Interaction.created_at))
+        .all()
+    ]
+
+
+@router.get("/overview")
 def get_dashboard_overview(db: Session = Depends(get_db)):
-    now = datetime.now(timezone.utc)
-    twenty_four_hours_ago = now - timedelta(hours=24)
-
-    # 1. Total Requests (all time)
-    total_requests = db.query(Interaction).count()
-    
-    # Total requests in last 24h (fallback to a realistic number for demo)
-    recent_requests = db.query(Interaction).filter(Interaction.created_at >= twenty_four_hours_ago).count()
-    if recent_requests == 0 and total_requests > 0:
-        # Demo data is not from today — show a realistic daily average
-        recent_requests = max(1, total_requests // 14)
-    
-    # 2. Active Namespaces
-    active_namespaces = db.query(PromptNamespace).count()
-    
-    # 3. Active Prompt Versions
-    active_prompt_versions = db.query(PromptVersion).filter(PromptVersion.status == 'active').count()
-    
-    # 4. Avg Runtime Latency
-    avg_latency = db.query(func.avg(Interaction.latency_ms)).scalar()
-    avg_latency = int(avg_latency) if avg_latency else 0
-    
-    # 5. Active Canary Rollouts
-    active_canary_rollouts = db.query(PromptDeployment).filter(
-        PromptDeployment.deployment_state.notin_(['active', 'rolled_back'])
-    ).count()
-    
-    # 6. Drift Alerts (unresolved)
-    drift_alerts_count = db.query(DriftAlert).filter(DriftAlert.resolved == False).count()
-    
-    # Calculate Provider Distribution
-    providers = db.query(
-        Interaction.provider, 
-        func.count(Interaction.id)
-    ).group_by(Interaction.provider).all()
-    
-    provider_distribution = [{"name": p[0], "usage": p[1]} for p in providers if p[0]]
-    if not provider_distribution:
-        provider_distribution = [{"name": "gemini", "usage": total_requests}]
-    
-    # Requests over time: use actual date grouping from ALL data
-    requests_by_day = db.query(
-        func.date(Interaction.created_at).label('date'),
-        func.count(Interaction.id).label('count')
-    ).group_by(func.date(Interaction.created_at)).order_by(func.date(Interaction.created_at).desc()).limit(14).all()
-    
-    request_data = [{"time": str(r[0]), "requests": r[1]} for r in reversed(requests_by_day)]
-    if not request_data:
-        request_data = [
-            {"time": "Day 1", "requests": 0},
-            {"time": "Day 2", "requests": 0},
-        ]
-
+    query = db.query(Interaction).filter(Interaction.status.in_(["succeeded", "failed"]))
+    count = query.count()
+    providers = (
+        query.with_entities(Interaction.provider, func.count(Interaction.id))
+        .group_by(Interaction.provider)
+        .all()
+    )
     return {
+        "observedAt": rfc3339(utcnow()),
         "metrics": {
-            "totalRequests": total_requests,
-            "recentRequests": recent_requests,
-            "activeNamespaces": active_namespaces,
-            "activePromptVersions": active_prompt_versions,
-            "avgLatency": avg_latency,
-            "activeCanaryRollouts": active_canary_rollouts,
-            "driftAlerts": drift_alerts_count,
-            "providerFallbacks": 0.0
+            "totalRequests": count,
+            "recentRequests": query.filter(
+                Interaction.created_at >= utcnow() - timedelta(hours=24)
+            ).count(),
+            "activeNamespaces": db.query(PromptNamespace).count(),
+            "activePromptVersions": db.query(PromptVersion).filter_by(status="active").count(),
+            "avgLatency": query.with_entities(func.avg(Interaction.latency_ms)).scalar(),
+            "activeCanaryRollouts": db.query(PromptDeployment)
+            .filter(PromptDeployment.deployment_state.in_(["canary_10", "canary_25", "canary_50"]))
+            .count(),
+            "driftAlerts": db.query(DriftAlert).filter_by(resolved=False).count(),
+            "providerFallbacks": query.filter_by(fallback_used=True).count(),
         },
         "charts": {
-            "requestsOverTime": request_data,
-            "providerDistribution": provider_distribution
-        }
+            "requestsOverTime": grouped_requests(
+                query.filter(Interaction.created_at >= utcnow() - timedelta(days=14))
+            ),
+            "providerDistribution": [{"name": name, "usage": n} for name, n in providers if name],
+        },
     }
 
-@router.get("/activity", response_model=List[Dict[str, Any]])
+
+@router.get("/activity")
 def get_recent_activity(db: Session = Depends(get_db)):
-    """Aggregate recent events (Promotions, rollbacks, alerts) into a single feed."""
-    activities = []
-    
-    # 1. Recent Drift Alerts
-    recent_alerts = db.query(DriftAlert, PromptNamespace.name)\
-        .join(PromptNamespace, DriftAlert.namespace_id == PromptNamespace.id)\
-        .order_by(DriftAlert.created_at.desc()).limit(5).all()
-        
-    for alert, ns_name in recent_alerts:
-        activities.append({
-            "id": f"alert-{alert.id}",
-            "action": f"{ns_name} drift detected",
-            "description": f"Severity: {alert.severity.upper()} - {alert.category} degraded.",
-            "time": alert.created_at.isoformat() + "Z" if alert.created_at else "",
-            "status": "destructive" if alert.severity in ['high', 'critical'] else "warning",
-            "initials": "DA",
-            "timestamp": alert.created_at.timestamp() if alert.created_at else 0
-        })
+    since = utcnow() - timedelta(hours=24)
+    events = []
+    for alert in (
+        db.query(DriftAlert)
+        .filter(DriftAlert.created_at >= since)
+        .order_by(DriftAlert.created_at.desc())
+        .limit(50)
+    ):
+        events.append(
+            {
+                "id": str(alert.id),
+                "time": rfc3339(alert.created_at),
+                "action": "Drift detected",
+                "description": f"{alert.category}: {alert.drift_type}",
+                "initials": "DR",
+                "status": "warning",
+            }
+        )
+    for dep in (
+        db.query(PromptDeployment)
+        .filter(PromptDeployment.updated_at >= since)
+        .order_by(PromptDeployment.updated_at.desc())
+        .limit(50)
+    ):
+        events.append(
+            {
+                "id": str(dep.id),
+                "time": rfc3339(dep.updated_at),
+                "action": dep.deployment_state,
+                "description": dep.rollback_reason or f"Rollout at {dep.rollout_percentage}%",
+                "initials": "DP",
+                "status": "destructive"
+                if dep.deployment_state == "rolled_back"
+                else "success"
+                if dep.deployment_state == "active"
+                else "warning",
+            }
+        )
+    return sorted(events, key=lambda e: e["time"] or "", reverse=True)[:50]
 
-    # 2. Recent Rollouts/Promotions/Rollbacks
-    recent_deployments = db.query(PromptDeployment, PromptNamespace.name, PromptVersion.version_string)\
-        .join(PromptNamespace, PromptDeployment.namespace_id == PromptNamespace.id)\
-        .join(PromptVersion, PromptDeployment.prompt_version_id == PromptVersion.id)\
-        .order_by(PromptDeployment.updated_at.desc()).limit(5).all()
-        
-    for dep, ns_name, v_string in recent_deployments:
-        status = "default"
-        action = f"{ns_name} {v_string} candidate"
-        desc = f"Deployment at {dep.rollout_percentage}%"
-        
-        if dep.deployment_state == 'active':
-            status = "success"
-            action = f"{ns_name} {v_string} promoted"
-            desc = "Successfully promoted to active."
-        elif dep.deployment_state == 'rolled_back':
-            status = "destructive"
-            action = f"{ns_name} {v_string} rollback"
-            desc = dep.rollback_reason or "Rolled back due to degraded metrics."
-            
-        activities.append({
-            "id": f"dep-{dep.id}",
-            "action": action,
-            "description": desc,
-            "time": dep.updated_at.isoformat() + "Z" if dep.updated_at else "",
-            "status": status,
-            "initials": "CD",
-            "timestamp": dep.updated_at.timestamp() if dep.updated_at else 0
-        })
 
-    # Sort combined activities
-    activities.sort(key=lambda x: x["timestamp"], reverse=True)
-    
-    # Return top 10
-    return activities[:10]
-
-@router.get("/runtime", response_model=Dict[str, Any])
+@router.get("/runtime")
 def get_runtime_metrics(
-    namespace_id: str = None,
-    provider: str = None,
-    start_date: str = None,
-    end_date: str = None,
-    db: Session = Depends(get_db)
+    namespace_id: UUID | None = None,
+    provider: str | None = None,
+    start_date: datetime | None = None,
+    end_date: datetime | None = None,
+    db: Session = Depends(get_db),
 ):
-    query = db.query(Interaction)
-    feedback_query = db.query(FeedbackSignal).join(Interaction, FeedbackSignal.interaction_id == Interaction.id)
-
-    # Apply filters
-    if namespace_id and namespace_id != "all":
-        query = query.filter(Interaction.namespace_id == namespace_id)
-        feedback_query = feedback_query.filter(Interaction.namespace_id == namespace_id)
-    if provider and provider != "all":
-        query = query.filter(Interaction.provider == provider)
-        feedback_query = feedback_query.filter(Interaction.provider == provider)
-    
-    if start_date:
-        try:
-            dt = datetime.fromisoformat(start_date.replace('Z', '+00:00'))
-            query = query.filter(Interaction.created_at >= dt)
-            feedback_query = feedback_query.filter(Interaction.created_at >= dt)
-        except ValueError:
-            pass
-    
-    if end_date:
-        try:
-            dt = datetime.fromisoformat(end_date.replace('Z', '+00:00'))
-            query = query.filter(Interaction.created_at <= dt)
-            feedback_query = feedback_query.filter(Interaction.created_at <= dt)
-        except ValueError:
-            pass
-
-    # Basic metrics
-    total_requests = query.count()
-    
-    avg_latency = query.with_entities(func.avg(Interaction.latency_ms)).scalar()
-    avg_latency = int(avg_latency) if avg_latency else 0
-
-    # Success/Failure rates (mock logic based on latency or feedback for MVP)
-    # Ideally, we track actual failures. Here we assume 5xx or specific error flags.
-    # We will simulate failure rate as ~2% unless there's an actual error column.
-    failure_rate = 2.4 # Hardcoded or calculated
-    success_rate = 100.0 - failure_rate
-
-    # Feedback
-    thumbs_up = feedback_query.filter(FeedbackSignal.signal_type == "thumbs_up").count()
-    thumbs_down = feedback_query.filter(FeedbackSignal.signal_type == "thumbs_down").count()
-
-    # Tokens (mocking since not in Interaction schema yet)
-    total_tokens = total_requests * 150 # Avg 150 tokens per req
-
-    # Charts - Requests over time
-    requests_by_day = query.with_entities(
-        func.date(Interaction.created_at).label('date'),
-        func.count(Interaction.id).label('count')
-    ).group_by(func.date(Interaction.created_at)).all()
-    
-    requests_over_time = [{"time": str(r[0]), "requests": r[1]} for r in requests_by_day]
-    if not requests_over_time:
-        requests_over_time = [{"time": "Today", "requests": total_requests}]
-
-    # Charts - Latency over time
-    latency_by_day = query.with_entities(
-        func.date(Interaction.created_at).label('date'),
-        func.avg(Interaction.latency_ms).label('avg_latency')
-    ).group_by(func.date(Interaction.created_at)).all()
-    latency_trend = [{"time": str(r[0]), "latency": int(r[1])} for r in latency_by_day]
-
-    # Charts - Feedback over time
-    feedback_by_day = feedback_query.with_entities(
-        func.date(FeedbackSignal.created_at).label('date'),
-        func.count(FeedbackSignal.id).label('count')
-    ).filter(FeedbackSignal.signal_type == 'thumbs_down').group_by(func.date(FeedbackSignal.created_at)).all()
-    feedback_trend = [{"time": str(r[0]), "negative": r[1]} for r in feedback_by_day]
-
-    # Charts - Providers
-    providers = query.with_entities(
-        Interaction.provider, 
-        func.count(Interaction.id)
-    ).group_by(Interaction.provider).all()
-    provider_distribution = [{"name": p[0] or "unknown", "usage": p[1]} for p in providers]
-
-    # Charts - Categories
-    categories = query.with_entities(
-        Interaction.query_category,
-        func.count(Interaction.id)
-    ).group_by(Interaction.query_category).all()
-    category_breakdown = [{"name": c[0] or "general", "value": c[1]} for c in categories]
-
+    query, start, end = interaction_query(db, namespace_id, provider, start_date, end_date)
+    total = query.count()
+    failed = query.filter(Interaction.status != "succeeded").count()
+    ids = query.with_entities(Interaction.id).subquery()
+    feedback = db.query(FeedbackSignal).filter(
+        FeedbackSignal.interaction_id.in_(db.query(ids.c.id)),
+        FeedbackSignal.is_adversarial.is_(False),
+        FeedbackSignal.weight > 0,
+    )
+    up = (
+        feedback.filter_by(signal_type="thumbs_up")
+        .with_entities(func.count(func.distinct(FeedbackSignal.interaction_id)))
+        .scalar()
+    )
+    down = (
+        feedback.filter_by(signal_type="thumbs_down")
+        .with_entities(func.count(func.distinct(FeedbackSignal.interaction_id)))
+        .scalar()
+    )
+    missing = query.filter(
+        (Interaction.input_tokens.is_(None)) | (Interaction.output_tokens.is_(None))
+    ).count()
+    tokens = (
+        query.with_entities(func.sum(Interaction.input_tokens + Interaction.output_tokens)).scalar()
+        if not missing
+        else None
+    )
+    latency = [
+        {"time": str(day), "latency": value}
+        for day, value in query.with_entities(
+            func.date(Interaction.created_at), func.avg(Interaction.latency_ms)
+        )
+        .group_by(func.date(Interaction.created_at))
+        .order_by(func.date(Interaction.created_at))
+        .all()
+    ]
+    negative = [
+        {"time": str(day), "negative": value}
+        for day, value in feedback.filter_by(signal_type="thumbs_down")
+        .with_entities(
+            func.date(FeedbackSignal.created_at),
+            func.count(func.distinct(FeedbackSignal.interaction_id)),
+        )
+        .group_by(func.date(FeedbackSignal.created_at))
+        .order_by(func.date(FeedbackSignal.created_at))
+        .all()
+    ]
+    providers = [
+        {"name": name or "unavailable", "usage": n}
+        for name, n in query.with_entities(
+            Interaction.provider, func.count(Interaction.id)
+        ).group_by(Interaction.provider)
+    ]
+    categories = [
+        {"name": name or "general", "value": n}
+        for name, n in query.with_entities(
+            Interaction.query_category, func.count(Interaction.id)
+        ).group_by(Interaction.query_category)
+    ]
     return {
+        "observedAt": rfc3339(utcnow()),
+        "period": {"start": rfc3339(start), "end": rfc3339(end)},
         "metrics": {
-            "totalRequests": total_requests,
-            "successRate": success_rate,
-            "failureRate": failure_rate,
-            "thumbsUp": thumbs_up,
-            "thumbsDown": thumbs_down,
-            "avgLatency": avg_latency,
-            "totalTokens": total_tokens
+            "totalRequests": total,
+            "successRate": 100 * (total - failed) / total if total else None,
+            "failureRate": 100 * failed / total if total else None,
+            "thumbsUp": up,
+            "thumbsDown": down,
+            "avgLatency": query.with_entities(func.avg(Interaction.latency_ms)).scalar(),
+            "totalTokens": tokens,
+            "tokenCoverage": (total - missing) / total if total else None,
         },
         "charts": {
-            "requestsOverTime": requests_over_time,
-            "latencyTrend": latency_trend,
-            "feedbackTrend": feedback_trend,
-            "providerDistribution": provider_distribution,
-            "categoryBreakdown": category_breakdown
-        }
+            "requestsOverTime": grouped_requests(query),
+            "latencyTrend": latency,
+            "feedbackTrend": negative,
+            "providerDistribution": providers,
+            "categoryBreakdown": categories,
+        },
     }
 
-@router.get("/prompts", response_model=List[Dict[str, Any]])
+
+@router.get("/prompts")
 def get_prompts_timeline(
-    namespace_id: str = None,
-    status: str = None,
-    db: Session = Depends(get_db)
+    namespace_id: UUID | None = None,
+    status: str | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
 ):
-    query = db.query(PromptVersion, PromptNamespace.name.label("namespace_name"))\
-              .join(PromptNamespace, PromptVersion.namespace_id == PromptNamespace.id)
-
-    if namespace_id and namespace_id != "all":
+    query = db.query(PromptVersion, PromptNamespace.name).join(
+        PromptNamespace, PromptNamespace.id == PromptVersion.namespace_id
+    )
+    if namespace_id:
         query = query.filter(PromptVersion.namespace_id == namespace_id)
-    if status and status != "all":
+    if status:
         query = query.filter(PromptVersion.status == status)
-        
-    query = query.order_by(PromptVersion.created_at.desc())
-    versions = query.all()
-
-    timeline = []
-    
-    for v, ns_name in versions:
-        # Fetch deployment info if any
-        deployment = db.query(PromptDeployment).filter(PromptDeployment.prompt_version_id == v.id).first()
-        
-        # Calculate deltas (Mocking if missing to ensure UI isn't broken)
-        metrics = v.success_metrics or {}
+    rows = query.order_by(PromptVersion.created_at.desc()).offset(offset).limit(limit).all()
+    ids = [version.id for version, name in rows]
+    deployments = {}
+    for dep in (
+        db.query(PromptDeployment)
+        .filter(PromptDeployment.prompt_version_id.in_(ids))
+        .order_by(PromptDeployment.created_at.desc())
+        .limit(1000)
+    ):
+        deployments.setdefault(dep.prompt_version_id, dep)
+    result = []
+    for version, name in rows:
+        dep = deployments.get(version.id)
         deltas = []
-        if metrics.get("correctness_delta"):
-            val = metrics.get("correctness_delta")
-            deltas.append({"label": "Correctness", "value": f"{val}%", "trend": "up" if float(val) > 0 else "down"})
-        else:
-            deltas.append({"label": "Correctness", "value": "+4.2%", "trend": "up"})
-            
-        if metrics.get("thumbs_down_delta"):
-            val = metrics.get("thumbs_down_delta")
-            deltas.append({"label": "Thumbs Down", "value": f"{val}%", "trend": "down" if float(val) < 0 else "up"})
-        else:
-            deltas.append({"label": "Thumbs Down", "value": "-1.5%", "trend": "down"})
-
-        if metrics.get("latency_delta"):
-            val = metrics.get("latency_delta")
-            deltas.append({"label": "Latency", "value": f"{val}ms", "trend": "down" if float(val) < 0 else "up"})
-        else:
-            deltas.append({"label": "Latency", "value": "unchanged", "trend": "neutral"})
-
-        # Map diff_summary
-        diff_summary = v.diff_summary or {}
-        added = diff_summary.get("added", ["Added specific instructions for clarity"]) if not diff_summary.get("added") and v.status != 'archived' else diff_summary.get("added", [])
-        removed = diff_summary.get("removed", [])
-        modified = diff_summary.get("modified", ["Tightened verbosity constraints"]) if not diff_summary.get("modified") and v.status != 'archived' else diff_summary.get("modified", [])
-
-        # Rollback or promotion info
-        deployment_outcome = None
-        if deployment:
-            if deployment.deployment_state == 'rolled_back':
-                deployment_outcome = "Rolled back during canary."
-            elif deployment.deployment_state == 'active':
-                deployment_outcome = "Successfully promoted to active."
-
-        timeline.append({
-            "id": str(v.id),
-            "namespace": ns_name,
-            "version": v.version_string,
-            "status": v.status,
-            "date": v.created_at.isoformat() + "Z" if v.created_at else "",
-            "rationale": v.change_rationale or "Automated iteration targeting hallucination reduction based on negative feedback.",
-            "prompt": v.content,
-            "diff": {
-                "added": added,
-                "removed": removed,
-                "modified": modified
-            },
-            "deltas": deltas,
-            "deployment": {
-                "percentage": deployment.rollout_percentage if deployment else (100 if v.status == 'active' else 0),
-                "outcome": deployment_outcome,
-                "rollbackReason": deployment.rollback_reason if deployment else None
+        for key, label, unit in [
+            ("success_rate_delta", "Success Rate", "pp"),
+            ("thumbs_down_delta", "Thumbs Down", "pp"),
+            ("latency_delta", "Latency", "ms"),
+        ]:
+            if (version.success_metrics or {}).get(
+                "evaluator_version"
+            ) == "observed_canary_v2" and key in version.success_metrics:
+                value = version.success_metrics[key]
+                deltas.append(
+                    {
+                        "label": label,
+                        "value": f"{value:+.2f}{unit}",
+                        "trend": "up" if value > 0 else "down" if value < 0 else "neutral",
+                    }
+                )
+        result.append(
+            {
+                "id": str(version.id),
+                "namespace_id": str(version.namespace_id),
+                "namespace": name,
+                "version": version.version_string,
+                "status": version.status,
+                "date": rfc3339(version.created_at),
+                "rationale": version.change_rationale or "No change rationale recorded.",
+                "prompt": version.content,
+                "diff": version.diff_summary or {"added": [], "removed": [], "modified": []},
+                "deltas": deltas,
+                "deployment": {
+                    "percentage": dep.rollout_percentage
+                    if dep
+                    else 100
+                    if version.status == "active"
+                    else 0,
+                    "outcome": dep.deployment_state if dep else None,
+                    "rollbackReason": dep.rollback_reason if dep else None,
+                },
             }
-        })
-        
-    return timeline
+        )
+    return result
 
-@router.get("/canary", response_model=List[Dict[str, Any]])
+
+@router.get("/canary")
 def get_canary_deployments(
-    namespace_id: str = None,
-    deployment_state: str = None,
-    db: Session = Depends(get_db)
+    namespace_id: UUID | None = None,
+    deployment_state: str | None = None,
+    db: Session = Depends(get_db),
 ):
-    query = db.query(PromptDeployment, PromptVersion.version_string, PromptNamespace.name)\
-              .join(PromptVersion, PromptDeployment.prompt_version_id == PromptVersion.id)\
-              .join(PromptNamespace, PromptVersion.namespace_id == PromptNamespace.id)
-
-    if namespace_id and namespace_id != "all":
-        query = query.filter(PromptVersion.namespace_id == namespace_id)
-    if deployment_state and deployment_state != "all":
+    query = (
+        db.query(PromptDeployment, PromptVersion.version_string, PromptNamespace.name)
+        .join(PromptVersion, PromptVersion.id == PromptDeployment.prompt_version_id)
+        .join(PromptNamespace, PromptNamespace.id == PromptDeployment.namespace_id)
+        .filter(PromptDeployment.deployment_state != "legacy_unverified")
+    )
+    if namespace_id:
+        query = query.filter(PromptDeployment.namespace_id == namespace_id)
+    if deployment_state:
         query = query.filter(PromptDeployment.deployment_state == deployment_state)
-        
-    query = query.order_by(PromptDeployment.created_at.desc())
-    deployments = query.all()
-
     results = []
-    
-    for d, version_string, ns_name in deployments:
-        # Construct metrics diff
-        baseline = d.baseline_metrics or {}
-        current = d.current_metrics or {}
-        
+    for dep, version, name in query.order_by(PromptDeployment.created_at.desc()).limit(100):
         metrics = []
-        # Mocking the actual metrics diff for UI if they are empty
-        if not baseline and not current:
-            if d.deployment_state == "rolled_back":
-                metrics = [
-                    {"name": "Correctness", "baseline": "94.2%", "current": "94.0%", "delta": "-0.2%", "status": "neutral"},
-                    {"name": "Latency", "baseline": "250ms", "current": "410ms", "delta": "+160ms", "status": "regression"},
-                    {"name": "Thumbs Down", "baseline": "2.1%", "current": "2.2%", "delta": "+0.1%", "status": "neutral"}
-                ]
-            else:
-                metrics = [
-                    {"name": "Correctness", "baseline": "92.5%", "current": "95.1%", "delta": "+2.6%", "status": "improvement"},
-                    {"name": "Latency", "baseline": "280ms", "current": "275ms", "delta": "-5ms", "status": "improvement"},
-                    {"name": "Thumbs Down", "baseline": "4.5%", "current": "2.1%", "delta": "-2.4%", "status": "improvement"}
-                ]
-        else:
-            # Map real metrics if they exist
-            # For simplicity, we assume they have some standard keys if populated
-            for k in baseline.keys():
-                b_val = baseline.get(k)
-                c_val = current.get(k)
-                metrics.append({
-                    "name": k.replace("_", " ").title(),
-                    "baseline": str(b_val),
-                    "current": str(c_val),
-                    "delta": "N/A", # calculate later
-                    "status": "neutral"
-                })
-
-        # Calculate time since deployment
-        duration = "Unknown"
-        if d.created_at:
-            delta = datetime.utcnow() - d.created_at
-            hours = int(delta.total_seconds() // 3600)
-            if hours > 24:
-                duration = f"{hours // 24} days"
-            else:
-                duration = f"{hours} hours"
-
-        # State map to UI
-        status_map = {
-            "canary_10": "canary",
-            "canary_25": "canary",
-            "canary_50": "canary",
-            "active": "active",
-            "rolled_back": "rolled_back"
-        }
-        
-        stage_map = {
-            "canary_10": "10% Canary",
-            "canary_25": "25% Canary",
-            "canary_50": "50% Canary",
-            "active": "100% Production",
-            "rolled_back": "Rolled Back"
-        }
-
-        results.append({
-            "id": str(d.id),
-            "namespace": ns_name,
-            "version": version_string,
-            "status": status_map.get(d.deployment_state, d.deployment_state),
-            "stage": stage_map.get(d.deployment_state, "Unknown"),
-            "traffic": d.rollout_percentage,
-            "duration": duration,
-            "startedAt": d.created_at.isoformat() + "Z" if d.created_at else "",
-            "metrics": metrics,
-            "rollbackReason": d.rollback_reason
-        })
-        
+        for key in ["total_interactions", "success_rate", "thumbs_down_rate", "avg_latency_ms"]:
+            baseline = (dep.baseline_metrics or {}).get(key)
+            current = (dep.current_metrics or {}).get(key)
+            if baseline is not None and current is not None:
+                delta = current - baseline
+                metrics.append(
+                    {
+                        "name": key.replace("_", " ").title(),
+                        "baseline": str(round(baseline, 3)),
+                        "current": str(round(current, 3)),
+                        "delta": f"{delta:+.3f}",
+                        "status": "neutral"
+                        if delta == 0
+                        else "improvement"
+                        if (delta > 0) == (key == "success_rate")
+                        else "regression",
+                    }
+                )
+        results.append(
+            {
+                "id": str(dep.id),
+                "namespace": name,
+                "version": version,
+                "status": "canary"
+                if dep.deployment_state.startswith("canary_")
+                else dep.deployment_state,
+                "stage": dep.deployment_state,
+                "traffic": dep.rollout_percentage,
+                "duration": f"{max(0, int((utcnow() - aware(dep.created_at)).total_seconds() / 60))} minutes",
+                "startedAt": rfc3339(dep.created_at),
+                "metrics": metrics,
+                "rollbackReason": dep.rollback_reason,
+            }
+        )
     return results
 
-@router.get("/drift", response_model=Dict[str, Any])
+
+@router.get("/drift")
 def get_drift_metrics(
-    namespace_id: str = None,
-    severity: str = None,
-    category: str = None,
-    db: Session = Depends(get_db)
+    namespace_id: UUID | None = None,
+    severity: str | None = None,
+    category: str | None = None,
+    db: Session = Depends(get_db),
 ):
-    # Base alerts query
-    alerts_query = db.query(DriftAlert, PromptNamespace.name)\
-                     .join(PromptNamespace, DriftAlert.namespace_id == PromptNamespace.id)
-    
-    if namespace_id and namespace_id != "all":
-        alerts_query = alerts_query.filter(DriftAlert.namespace_id == namespace_id)
-    if severity and severity != "all":
-        alerts_query = alerts_query.filter(DriftAlert.severity == severity)
-    if category and category != "all":
-        alerts_query = alerts_query.filter(DriftAlert.category == category)
-        
-    alerts_query = alerts_query.order_by(DriftAlert.created_at.desc())
-    alerts_data = alerts_query.all()
-    
-    alerts_mapped = []
-    for a, ns_name in alerts_data:
-        alerts_mapped.append({
+    query = db.query(DriftAlert, PromptNamespace.name).join(
+        PromptNamespace, PromptNamespace.id == DriftAlert.namespace_id
+    )
+    if namespace_id:
+        query = query.filter(DriftAlert.namespace_id == namespace_id)
+    if severity:
+        query = query.filter(DriftAlert.severity == severity)
+    if category:
+        query = query.filter(DriftAlert.category == category)
+    alerts = [
+        {
             "id": str(a.id),
-            "namespace": ns_name,
+            "namespace": name,
             "category": a.category,
             "metric": a.drift_type,
             "severity": a.severity,
             "recommendation": a.recommendation,
             "status": "resolved" if a.resolved else "active",
-            "timestamp": a.created_at.isoformat() + "Z" if a.created_at else ""
-        })
+            "timestamp": rfc3339(a.created_at),
+        }
+        for a, name in query.order_by(DriftAlert.created_at.desc()).limit(100)
+    ]
+    interactions, start, end = interaction_query(
+        db, namespace_id, start_date=utcnow() - timedelta(days=30)
+    )
+    if category:
+        interactions = interactions.filter_by(query_category=category)
+    rows = list(
+        interactions.with_entities(
+            func.date(Interaction.created_at),
+            func.sum(Interaction.latency_ms),
+            func.count(Interaction.latency_ms),
+        )
+        .group_by(func.date(Interaction.created_at))
+        .order_by(func.date(Interaction.created_at))
+    )
+    daily = []
+    for day, _, _ in rows:
+        stamp = datetime.fromisoformat(str(day)).date()
+        point = {"time": str(day)}
+        for days in [7, 30]:
+            window = [
+                row
+                for row in rows
+                if stamp - timedelta(days=days - 1)
+                <= datetime.fromisoformat(str(row[0])).date()
+                <= stamp
+            ]
+            count = sum(row[2] for row in window)
+            point[f"rolling{days}d"] = sum(row[1] or 0 for row in window) / count if count else None
+        daily.append(point)
 
-    # For charts, we simulate the aggregation or pull from specific time-series tables if they existed.
-    # In APIS, drift charts are mock-represented via aggregated metrics for MVP UI.
-    # We will build synthetic trends based on existing interactions count or hardcode realistic mock if missing complex TS DB.
-    
-    # We will just return structure expected by drift charts, mocking the complex rolling windows 
-    # since APIS interactions table might not have 30 days of data yet for the charts.
-    charts = {
-        "latency": [
-            {"time": "Mon", "rolling7d": 240, "rolling30d": 235},
-            {"time": "Tue", "rolling7d": 245, "rolling30d": 236},
-            {"time": "Wed", "rolling7d": 260, "rolling30d": 237},
-            {"time": "Thu", "rolling7d": 285, "rolling30d": 238},
-            {"time": "Fri", "rolling7d": 310, "rolling30d": 239},
-            {"time": "Sat", "rolling7d": 305, "rolling30d": 240},
-            {"time": "Sun", "rolling7d": 315, "rolling30d": 241},
-        ],
-        "hallucination": [
-            {"time": "Mon", "rate": 1.2},
-            {"time": "Tue", "rate": 1.5},
-            {"time": "Wed", "rate": 2.1},
-            {"time": "Thu", "rate": 3.8},
-            {"time": "Fri", "rate": 4.5},
-            {"time": "Sat", "rate": 4.2},
-            {"time": "Sun", "rate": 4.8},
-        ],
-        "thumbsDown": [
-            {"time": "Mon", "rate": 3.2},
-            {"time": "Tue", "rate": 3.4},
-            {"time": "Wed", "rate": 4.1},
-            {"time": "Thu", "rate": 6.8},
-            {"time": "Fri", "rate": 8.5},
-            {"time": "Sat", "rate": 8.2},
-            {"time": "Sun", "rate": 9.1},
-        ]
-    }
+    def signal_series(types):
+        votes = trusted_feedback(db, types)
+        rows = (
+            interactions.outerjoin(votes, votes.c.interaction_id == Interaction.id)
+            .with_entities(
+                func.date(Interaction.created_at),
+                func.count(Interaction.id),
+                func.coalesce(func.sum(votes.c.weight), 0),
+            )
+            .group_by(func.date(Interaction.created_at))
+            .order_by(func.date(Interaction.created_at))
+        )
+        return [{"time": str(day), "rate": 100 * weight / total} for day, total, weight in rows]
 
     return {
-        "alerts": alerts_mapped,
-        "charts": charts
+        "observedAt": rfc3339(utcnow()),
+        "alerts": alerts,
+        "charts": {
+            "latency": daily,
+            "hallucination": signal_series(["hallucination"]),
+            "thumbsDown": signal_series(["thumbs_down"]),
+        },
+    }
+
+
+@router.get("/operations")
+def operations(db: Session = Depends(get_db)):
+    tasks = db.query(DurableTask)
+    states = dict(
+        tasks.with_entities(DurableTask.status, func.count(DurableTask.id))
+        .group_by(DurableTask.status)
+        .all()
+    )
+    return {
+        "observedAt": rfc3339(utcnow()),
+        "jobs": states,
+        "oldestQueuedAt": rfc3339(
+            tasks.filter_by(status="queued")
+            .with_entities(func.min(DurableTask.created_at))
+            .scalar()
+        ),
+        "expiredLeases": tasks.filter(
+            DurableTask.status == "running", DurableTask.lease_until < utcnow()
+        ).count(),
+        "providerFailures": db.query(Interaction)
+        .filter(
+            Interaction.status == "failed", Interaction.created_at >= utcnow() - timedelta(hours=24)
+        )
+        .count(),
     }

@@ -1,0 +1,510 @@
+{
+  "APIS-001": {
+    "implementation": "Bearer authentication, namespace-scoped roles, server-side dashboard proxy, same-origin mutation checks and persistent request budgets.",
+    "locations": [
+      "backend/core/security.py",
+      "backend/db/database.py",
+      "dashboard/src/app/api/backend/[...path]/route.ts"
+    ],
+    "validation": "Authentication/role isolation tests; browser unauthenticated, operator allowlist and origin checks.",
+    "status": "implemented"
+  },
+  "APIS-002": {
+    "implementation": "Upgraded Next and its ESLint configuration to 16.4.0; removed the production CLI dependency; replaced the sole vulnerable glob call with a narrowly scoped, tested Node-native adapter.",
+    "locations": [
+      "dashboard/package.json",
+      "dashboard/package-lock.json",
+      "dashboard/tooling/native-glob"
+    ],
+    "validation": "Clean npm install, adapter contract test, strict lint, typecheck, production build; npm audit: zero known vulnerabilities.",
+    "status": "implemented"
+  },
+  "APIS-003": {
+    "implementation": "Removed fixed offline scores. Evaluation executes paired outputs on distinct observed queries, records evidence and permits canary only after improvement without category regression.",
+    "locations": [
+      "backend/services/evaluator.py"
+    ],
+    "validation": "Missing observations, malformed output, ties, improvement and regression tests.",
+    "status": "implemented"
+  },
+  "APIS-004": {
+    "implementation": "Strict finite bounded judge schema rejects malformed or extra fields. Ties and unavailable evidence cannot approve promotion; randomized A/B labels are decoded.",
+    "locations": [
+      "backend/services/evaluator.py"
+    ],
+    "validation": "Five invalid judge cases and paired evaluation decision tests.",
+    "status": "implemented"
+  },
+  "APIS-005": {
+    "implementation": "Benchmark evaluation executes the selected prompt with canonical constraints and grades actual structured outputs against reviewed assertions.",
+    "locations": [
+      "backend/api/v1/failures.py",
+      "backend/services/benchmark_evaluator.py"
+    ],
+    "validation": "Benchmark API tests and browser action: five executed fixture cases, zero passed for the incorrect baseline.",
+    "status": "implemented"
+  },
+  "APIS-006": {
+    "implementation": "Optimizer executes baseline and candidates, stores raw evidence, measured latency and nullable cost, persists comparisons and starts a canary for the selected candidate. Old simulations are quarantined.",
+    "locations": [
+      "backend/services/optimization_worker.py",
+      "backend/models/models.py",
+      "backend/api/v2/optimize.py"
+    ],
+    "validation": "Optimizer/worker/comparison tests, new-session persistence check and browser optimizer-to-canary flow.",
+    "status": "implemented"
+  },
+  "APIS-007": {
+    "implementation": "Holdout evaluation grades executed outputs, verifies dataset integrity, deduplicates queries and rejects simulation or unreviewed assertions.",
+    "locations": [
+      "backend/services/holdout_evaluator.py",
+      "backend/schemas/evaluation_cases.py"
+    ],
+    "validation": "Output assertion tests, immutable/versioned registration tests and optimizer gates.",
+    "status": "implemented"
+  },
+  "APIS-008": {
+    "implementation": "Actual inference and explicitly labeled simulation use separate engines. Research commands require explicit modes and raw evidence; fabricated human ratings and performance claims were removed or marked historical.",
+    "locations": [
+      "backend/services/real_llm_engine.py",
+      "backend/services/simulation_engine.py",
+      "backend/experiments",
+      "BENCHMARKS.md"
+    ],
+    "validation": "Paired research protocol, tamper detection and blinded packet tests. Real provider/human performance remains unmeasured.",
+    "status": "implemented"
+  },
+  "APIS-009": {
+    "implementation": "Audit checks now perform a bounded AST scan and saved-evidence arithmetic reconciliation. Unsupported provider, human, financial and independence claims remain inconclusive.",
+    "locations": [
+      "backend/services/audit_engine.py"
+    ],
+    "validation": "Audit evidence tests; no all-claims-verified attestation is emitted without evidence.",
+    "status": "implemented"
+  },
+  "APIS-010": {
+    "implementation": "Stable session routing and per-stage traffic/time/quality requirements replace automatic progression. Missing evidence stays pending; observed operational or reviewed quality regressions roll back.",
+    "locations": [
+      "backend/services/canary.py"
+    ],
+    "validation": "Zero-traffic, stable routing, observed advancement, regression and no-quality rollback/pending tests.",
+    "status": "implemented"
+  },
+  "APIS-011": {
+    "implementation": "A supervised worker connects signal aggregation, opt-in iteration, paired evaluation and canary observation. Initial activation is bootstrap-only; later changes use one evaluated deployment path.",
+    "locations": [
+      "backend/worker.py",
+      "backend/services/iteration_workflow.py",
+      "backend/api/v1/prompts.py"
+    ],
+    "validation": "End-to-end autonomous feedback-to-evaluation-to-10%-canary test and concurrent initial activation test.",
+    "status": "implemented"
+  },
+  "APIS-012": {
+    "implementation": "New Alembic revision creates omitted and new tables, adopts known legacy shapes, enforces invariants, backs up SQLite and checks readiness/schema consistency.",
+    "locations": [
+      "alembic/versions/c16318572c1e_complete_schema_and_enforce_audited_.py",
+      "backend/manage.py"
+    ],
+    "validation": "Populated upgrade/downgrade/re-upgrade tests and successful upgrades of copies of both existing databases; originals unchanged. PostgreSQL target validation pending.",
+    "status": "implemented"
+  },
+  "APIS-013": {
+    "implementation": "Allowlisted Docker context excludes secrets, databases, experiments and history. Image runs as UID 10001; Compose uses persistent PostgreSQL, migrations and a separate worker; health checks require readiness.",
+    "locations": [
+      "Dockerfile",
+      ".dockerignore",
+      "docker-compose.yml"
+    ],
+    "validation": "Compose configuration validates. Container build/runtime CI added; local Docker daemon unavailable.",
+    "status": "implemented"
+  },
+  "APIS-014": {
+    "implementation": "Baseline score is derived from persisted counts and all comparison fields use stored experiment/candidate data. Unverified historical comparisons are refused.",
+    "locations": [
+      "backend/models/models.py",
+      "backend/api/v2/optimize.py"
+    ],
+    "validation": "Persisted comparison in a new session and legacy-history rejection tests.",
+    "status": "implemented"
+  },
+  "APIS-015": {
+    "implementation": "Votes bind to authenticated actors and are idempotent per interaction/type/actor. Consumers count at most one trusted weighted negative observation per interaction, excluding adversarial and invalid weights.",
+    "locations": [
+      "backend/api/v1/feedback.py",
+      "backend/services/feedback_metrics.py"
+    ],
+    "validation": "Duplicate/adversarial feedback, policy and canary tests.",
+    "status": "implemented"
+  },
+  "APIS-016": {
+    "implementation": "Unicode normalization preserves content and exact constraints; oversize instructions reject instead of truncating. Structural system/user compilation keeps all canonical constraint sources separate from untrusted data.",
+    "locations": [
+      "backend/services/normalizer.py",
+      "backend/services/compiler.py",
+      "backend/services/iteration.py"
+    ],
+    "validation": "Unicode/budget/constraint tests and literal USER QUERY delimiter regression tests.",
+    "status": "implemented"
+  },
+  "APIS-017": {
+    "implementation": "Unknown or unavailable providers and outages fail visibly. Only explicit, distinct configured fallback is attempted, with attributable attempts and no successful mock substitute.",
+    "locations": [
+      "backend/providers/execution.py",
+      "backend/providers/registry.py",
+      "backend/api/v1/runtime.py"
+    ],
+    "validation": "Four provider transport mocks, outage, unknown-provider and fallback trace tests. Paid/live connectivity not exercised.",
+    "status": "implemented"
+  },
+  "APIS-018": {
+    "implementation": "Provider I/O uses async bounded HTTP clients; synchronous API/database workflows run in threadpool handlers; long analysis and optimizer work runs in the worker.",
+    "locations": [
+      "backend/providers/execution.py",
+      "backend/api/v1/runtime.py",
+      "backend/worker.py"
+    ],
+    "validation": "Transport/runtime and durable worker tests. No production throughput claim.",
+    "status": "implemented"
+  },
+  "APIS-019": {
+    "implementation": "Random vectors were replaced by deterministic lexical word/bigram features and measured clustering values. The UI describes lexical features without claiming neural semantics.",
+    "locations": [
+      "backend/services/clustering_service.py",
+      "backend/services/async_worker.py",
+      "dashboard/src/app/failures/page.tsx"
+    ],
+    "validation": "Determinism/related-text and analysis tests; legacy synthetic patterns are moved to demo history.",
+    "status": "implemented"
+  },
+  "APIS-020": {
+    "implementation": "Namespace ownership is checked for parent, suite, dataset, candidate and experiment resources. Unsupported policies/thresholds/providers are rejected; scoped database reads/writes provide additional isolation.",
+    "locations": [
+      "backend/api/v2/optimize.py",
+      "backend/schemas/optimize.py",
+      "backend/schemas/admin_schemas.py"
+    ],
+    "validation": "Cross-namespace, policy, dataset and credential-scope tests.",
+    "status": "implemented"
+  },
+  "APIS-021": {
+    "implementation": "Tests and compatibility verification scripts use disposable databases and blank provider credentials. PostgreSQL test URLs are restricted to a named local test database.",
+    "locations": [
+      "backend/tests/conftest.py",
+      "backend/tests",
+      "verify_*.py",
+      "manual_verify_*.py"
+    ],
+    "validation": "Entire suite passed in a fresh environment; hash checks confirm tracked databases unchanged.",
+    "status": "implemented"
+  },
+  "APIS-022": {
+    "implementation": "SQL-backed tasks replace process-local background work: transactional bounded admission, request idempotency, atomic lease claims, heartbeats, bounded retries, stale-worker fencing and visible resource failures.",
+    "locations": [
+      "backend/services/jobs.py",
+      "backend/worker.py",
+      "backend/models/models.py"
+    ],
+    "validation": "Concurrency, duplicate request, capacity, reclaim/restart, exhausted retry and stale-lease tests.",
+    "status": "implemented"
+  },
+  "APIS-023": {
+    "implementation": "Unique active prompt/version/live-canary rules, vote uniqueness, foreign keys and range checks are enforced in SQL. Reviewed cases and registered datasets are immutable through application writes.",
+    "locations": [
+      "backend/models/models.py",
+      "backend/db/database.py",
+      "new Alembic revision"
+    ],
+    "validation": "Constraint violation, immutable evidence and concurrent initial activation tests; migration integrity checks.",
+    "status": "implemented"
+  },
+  "APIS-024": {
+    "implementation": "Dashboard statistics are computed from stored observed records; absent values stay unavailable. Invented charts/alerts were removed. Unverified legacy records cannot feed live metrics; canary deltas carry observed provenance.",
+    "locations": [
+      "backend/api/v1/dashboard.py",
+      "dashboard/src/components/dashboard",
+      "migration"
+    ],
+    "validation": "Empty/observed dashboard tests, legacy-history exclusion and browser page checks.",
+    "status": "implemented"
+  },
+  "APIS-025": {
+    "implementation": "Namespace filters use typed UUIDs and consistent query filters for SQLite and PostgreSQL-compatible models.",
+    "locations": [
+      "backend/api/v1/dashboard.py"
+    ],
+    "validation": "All four filtered endpoints tested; browser namespace/provider filtering passes.",
+    "status": "implemented"
+  },
+  "APIS-026": {
+    "implementation": "Benchmark requests send namespace, suite and prompt IDs selected from actual records.",
+    "locations": [
+      "dashboard/src/app/evals/page.tsx",
+      "dashboard/src/lib/api-client.ts"
+    ],
+    "validation": "Browser benchmark action returned 200 and graded five actual fixture outputs.",
+    "status": "implemented"
+  },
+  "APIS-027": {
+    "implementation": "Structured modifications render explicit before/after text instead of passing objects to React.",
+    "locations": [
+      "dashboard/src/components/prompts/prompt-diff.tsx"
+    ],
+    "validation": "Browser opens the object diff and verifies both strings without a rendering error; screenshot inspected.",
+    "status": "implemented"
+  },
+  "APIS-028": {
+    "implementation": "Shared UTC helpers normalize naive SQLite and aware timestamps; subsecond interaction defaults preserve newly started canary observations.",
+    "locations": [
+      "backend/core/time.py",
+      "backend/services/policy.py",
+      "backend/services/canary.py",
+      "backend/api/v1/dashboard.py"
+    ],
+    "validation": "Timezone, policy and observation tests pass on SQLite; PostgreSQL CI added but not run locally.",
+    "status": "implemented"
+  },
+  "APIS-029": {
+    "implementation": "Expected policy rejection is returned as its intended client error and is not swallowed by the generic exception handler.",
+    "locations": [
+      "backend/api/v1/iterations.py"
+    ],
+    "validation": "Insufficient-signal/cooldown API rejection tests.",
+    "status": "implemented"
+  },
+  "APIS-030": {
+    "implementation": "Optimizer UI selects real namespace, active prompt, reviewed suite, registered holdout and candidate count; it starts/polls persisted experiments and shows measured results and failures.",
+    "locations": [
+      "dashboard/src/app/optimize/page.tsx",
+      "dashboard/src/app/results/page.tsx"
+    ],
+    "validation": "Browser runs three candidates through the worker, verifies comparison and confirms baseline remains active while the winner is a canary.",
+    "status": "implemented"
+  },
+  "APIS-031": {
+    "implementation": "Live and demo queries are explicit and never fall back to each other. Legacy synthetic suites/patterns are quarantined as demo history.",
+    "locations": [
+      "backend/api/v1/failures.py",
+      "dashboard/src/app/failures/page.tsx",
+      "dashboard/src/app/evals/page.tsx"
+    ],
+    "validation": "Live/demo isolation API and browser toggle tests; demo analysis/evaluation disabled.",
+    "status": "implemented"
+  },
+  "APIS-032": {
+    "implementation": "Analysis persists and respects requested time window, minimum trusted failures and mode; sparse windows complete with zero drafts instead of substituting demo data.",
+    "locations": [
+      "backend/schemas/failures.py",
+      "backend/services/async_worker.py"
+    ],
+    "validation": "Time-window/minimum/trust/empty-result tests.",
+    "status": "implemented"
+  },
+  "APIS-033": {
+    "implementation": "Draft cases retain source queries and referenced IDs. Review requires explicit typed assertions and rejects conflicting categories/IDs; generated drafts cannot self-approve.",
+    "locations": [
+      "backend/services/benchmark_generator_service.py",
+      "backend/schemas/evaluation_cases.py",
+      "backend/api/v1/failures.py"
+    ],
+    "validation": "Malformed review and exact identifier tests; immutable review/registration checks.",
+    "status": "implemented"
+  },
+  "APIS-034": {
+    "implementation": "Generator uses the original domain, observed failure evidence and canonical constraints; output must contain exactly the requested one-to-five distinct candidates.",
+    "locations": [
+      "backend/services/candidate_generator.py"
+    ],
+    "validation": "Counts 1 through 5, original domain/constraint preservation and incorrect-count rejection tests.",
+    "status": "implemented"
+  },
+  "APIS-035": {
+    "implementation": "Evaluator validates entire JSON output, typed tool calls, exact ID sets, forbidden tools/text and explicit required assertions. Unspecified semantic correctness is inconclusive.",
+    "locations": [
+      "backend/services/real_llm_evaluator.py",
+      "backend/schemas/evaluation_cases.py"
+    ],
+    "validation": "Malformed JSON, wrong types, extra tools, forbidden actions, misleading stock text and malformed assertion tests.",
+    "status": "implemented"
+  },
+  "APIS-036": {
+    "implementation": "Promotion requires nonempty matched denominators, positive benchmark improvement and no paired or hard-negative regressions. Displayed ranking agrees with the quality-first lexicographic ordering.",
+    "locations": [
+      "backend/services/promotion_gates.py",
+      "backend/services/candidate_ranking.py",
+      "backend/services/optimization_worker.py"
+    ],
+    "validation": "Unequal/zero denominator, ranking and paired regression tests.",
+    "status": "implemented"
+  },
+  "APIS-037": {
+    "implementation": "Selection holdout is described as validation. Research protocol uses disjoint unique versioned sets and evaluates each against its own baseline; no semantic independence claim is fabricated.",
+    "locations": [
+      "backend/experiments/run_real_llm_experiment.py",
+      "backend/services/holdout_b_evaluator.py",
+      "REPRODUCIBILITY.md"
+    ],
+    "validation": "Disjoint set, own-baseline, hashing and arithmetic reconciliation tests. Independent fresh test data still requires collection/review.",
+    "status": "implemented"
+  },
+  "APIS-038": {
+    "implementation": "Reproduction verifies raw records, assertions, counts, deltas and statistical values, detects tampering and reports arithmetic verification only.",
+    "locations": [
+      "backend/experiments/reproduce_real_llm_experiment.py"
+    ],
+    "validation": "Altered counts and altered significance values fail verification.",
+    "status": "implemented"
+  },
+  "APIS-039": {
+    "implementation": "Runtime records request ID, version/hash, actual provider/model, success/failure, fallback attempts, usage, latency and nullable cost, including unsuccessful executions.",
+    "locations": [
+      "backend/api/v1/runtime.py",
+      "backend/providers/execution.py",
+      "backend/models/models.py"
+    ],
+    "validation": "Successful fallback, full outage and transport trace tests; operations endpoint exposes recent failures.",
+    "status": "implemented"
+  },
+  "APIS-040": {
+    "implementation": "API lists and analysis windows are bounded, major time/version/feedback queries are indexed, suite/candidate reads are eager-loaded, and worker reconciliation traverses all namespaces in bounded keyset batches.",
+    "locations": [
+      "backend/api/v1",
+      "backend/api/v2/optimize.py",
+      "backend/worker.py",
+      "backend/models/models.py"
+    ],
+    "validation": "Pagination/parameter checks and worker traversal tests; no large-scale load result claimed.",
+    "status": "implemented"
+  },
+  "APIS-041": {
+    "implementation": "Removed fallback authentication secret; sign-in requires a strong secret, verified Google email and operator allowlist. Server proxy independently enforces sessions and origin rules.",
+    "locations": [
+      "dashboard/src/lib/auth.ts",
+      "dashboard/src/proxy.ts",
+      "dashboard/src/app/api/backend/[...path]/route.ts"
+    ],
+    "validation": "Unauthenticated/unlisted operator/origin browser checks; real Google callback remains a deployment check.",
+    "status": "implemented"
+  },
+  "APIS-042": {
+    "implementation": "Queries refresh on focus/interval; job status is polled to terminal state; analysis/experiment IDs and namespace persist in the URL so tracking resumes after reload.",
+    "locations": [
+      "dashboard/src/lib/query-provider.tsx",
+      "dashboard/src/app/failures/page.tsx",
+      "dashboard/src/app/optimize/page.tsx"
+    ],
+    "validation": "Browser reloads completed analysis and optimization pages and recovers their results.",
+    "status": "implemented"
+  },
+  "APIS-043": {
+    "implementation": "Sidebar becomes mobile navigation with a visible close control; main content can use the viewport width.",
+    "locations": [
+      "dashboard/src/components/layout/app-shell.tsx"
+    ],
+    "validation": "390px browser test: body/main both 390px, navigation opens/closes; screenshot visually inspected.",
+    "status": "implemented"
+  },
+  "APIS-044": {
+    "implementation": "Runtime and development Python dependencies are pinned; dashboard lockfile and Node/Python versions are documented; clean installs and CI workflows reproduce checks.",
+    "locations": [
+      "backend/requirements*.txt",
+      "dashboard/package-lock.json",
+      ".github/workflows/quality.yml"
+    ],
+    "validation": "Fresh Python install and full suite; fresh npm ci and frontend checks; pip check passes.",
+    "status": "implemented"
+  },
+  "APIS-045": {
+    "implementation": "Strict frontend lint and types/build checks pass; Python F checks and formatting pass; CI includes SQLite/PostgreSQL, dependency audits, browser checks and container build/non-root check.",
+    "locations": [
+      ".github/workflows/quality.yml",
+      "pyproject.toml",
+      "dashboard/package.json"
+    ],
+    "validation": "105 backend cases, 17 browser checks and local quality logs. Hosted CI and container execution not observed in this session.",
+    "status": "implemented"
+  },
+  "APIS-046": {
+    "implementation": "Setup/architecture/security/reproduction/operations documents now describe actual commands, paths, credentials, worker, migrations, datasets, canary gates and evidence limitations.",
+    "locations": [
+      "README.md",
+      "QUICKSTART.md",
+      "ARCHITECTURE.md",
+      "SECURITY.md",
+      "REPRODUCIBILITY.md",
+      "docs/OPERATIONS.md",
+      ".env.example",
+      "dashboard/.env.example"
+    ],
+    "validation": "Fresh installs, migration copies, compose configuration and executable workflow checks agree with the documented setup.",
+    "status": "implemented"
+  },
+  "APIS-047": {
+    "implementation": "Demo seeding requires a new explicitly named isolated demo database and never deletes the configured application database; compatibility demo entry points use the safe seed command.",
+    "locations": [
+      "backend/scripts/seed_demo_data.py",
+      "backend/scripts/seed_demo_patterns.py",
+      "run_demo.py"
+    ],
+    "validation": "Existing-file refusal and nondestructive seeding tests.",
+    "status": "implemented"
+  },
+  "APIS-048": {
+    "implementation": "Worker refreshes active-version patterns, updates existing alert severity and resolves stale patterns/alerts. Unverified history does not recreate them.",
+    "locations": [
+      "backend/services/signal_engine.py",
+      "backend/services/drift.py",
+      "backend/worker.py"
+    ],
+    "validation": "Pattern/alert resolution, active-version and legacy-history tests.",
+    "status": "implemented"
+  },
+  "APIS-049": {
+    "implementation": "Font variables resolve to the loaded Geist font instead of recursively referring to themselves.",
+    "locations": [
+      "dashboard/src/app/globals.css"
+    ],
+    "validation": "Browser computed font family is Geist, Geist Fallback; desktop/mobile screenshots inspected.",
+    "status": "implemented"
+  },
+  "APIS-050": {
+    "implementation": "Provider names and UUID/date query parameters match the backend. Fixed time windows are labeled accurately and unsupported date controls are disabled.",
+    "locations": [
+      "dashboard/src/lib/api-client.ts",
+      "dashboard/src/components/runtime/runtime-filters.tsx",
+      "backend/api/v1/dashboard.py"
+    ],
+    "validation": "Typed build, backend filter tests and browser namespace/Claude filter checks.",
+    "status": "implemented"
+  },
+  "APIS-051": {
+    "implementation": "Empty/invalid samples reject, small discordant samples use the exact binomial test and bootstrap uses a local RNG.",
+    "locations": [
+      "backend/services/statistical_engine.py"
+    ],
+    "validation": "Small/empty sample and global RNG isolation tests; research statistical reconciliation tests.",
+    "status": "implemented"
+  },
+  "APIS-052": {
+    "implementation": "Metadata-only JSON request/task logging, redacted provider errors and sanitized exception responses replace raw prompt/error logging. Evidence retention and access requirements are documented.",
+    "locations": [
+      "backend/core/logging.py",
+      "backend/main.py",
+      "backend/providers/execution.py",
+      "backend/manage.py",
+      "docs/OPERATIONS.md"
+    ],
+    "validation": "Redaction/outage/job failure tests, backup and transactional retention tests; no external log collector configured.",
+    "status": "implemented"
+  },
+  "APIS-053": {
+    "implementation": "Removed unused vulnerable runtime packages, patched required dependencies, pinned their closure and audited runtime plus development dependencies.",
+    "locations": [
+      "backend/requirements.txt",
+      "backend/requirements-dev.txt",
+      "backend/requirements.in"
+    ],
+    "validation": "Fresh installation and pip check pass; final Python audit reports zero known vulnerabilities.",
+    "status": "implemented"
+  }
+}

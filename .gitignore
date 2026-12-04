@@ -4,6 +4,10 @@ __pycache__/
 *.pyo
 *.pyd
 *.sqlite3
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+backups/
 .pytest_cache/
 .mypy_cache/
 
@@ -22,6 +26,15 @@ env/
 
 # Logs
 *.log
+/AGENT_LOGS.txt
+
+# Local audit output. Keep the remediation writeup and its indexes in Git.
+/audit/*
+!/audit/remediation/
+/audit/remediation/*
+!/audit/remediation/REMEDIATION_REPORT.md
+!/audit/remediation/remediations.json
+!/audit/remediation/source-search.json
 
 # OS
 .DS_Store
@@ -42,6 +55,8 @@ build/
 # Test artifacts
 htmlcov/
 .coverage
+.test-artifacts/
+.ruff_cache/
 
 # Node (future frontend)
 node_modules/

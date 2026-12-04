@@ -1,37 +1,9 @@
-# Contributing to APIS
+# Contributing
 
-First off, thank you for considering contributing to APIS! It's people like you that make APIS a robust and scalable infrastructure for AI systems. 
+Use Python 3.13 and Node 24. Install `backend/requirements-dev.txt` and run dashboard `npm ci`. Never point tests, demo seeds or verification scripts at an application database. Backend tests enforce a disposable database and blank provider credentials; provider transport tests use controlled responses.
 
-## Code of Conduct
-By participating in this project, you are expected to uphold our [Code of Conduct](CODE_OF_CONDUCT.md).
+Run `python -m pytest backend/tests`, `python -m compileall -q backend alembic`, and dashboard `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`. Run dependency audits when dependencies change. Keep runtime dependency pins and dashboard lockfile current. The small native glob adapter is a scoped compatibility replacement for the vulnerable fast-glob chain in Next's lint plugin; its API contract has a test.
 
-## How Can I Contribute?
+Schema changes require an explicit Alembic migration, a clean schema diff and populated upgrade tests. Preserve legacy rows or stop with an actionable preflight error. Do not add production `create_all`, mock-success fallbacks, constant quality measurements or alternate promotion bypasses. Record model execution evidence and preserve canonical constraints.
 
-### Reporting Bugs
-Bugs are tracked as GitHub issues. When you create an issue, please use the provided [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md) and include as many details as possible, such as:
-- A quick summary and/or background.
-- Steps to reproduce the behavior.
-- Expected vs actual behavior.
-- OS, database, and environment details.
-
-### Suggesting Enhancements
-Enhancement suggestions are tracked as GitHub issues. Please use the [Feature Request template](.github/ISSUE_TEMPLATE/feature_request.md) and explain:
-- Why this feature is necessary or useful.
-- How it should work conceptually.
-- Any potential alternatives you've considered.
-
-### Pull Requests
-1. **Fork the repo** and create your branch from `main`.
-2. **Setup your environment:**
-   - Backend: Install dependencies via `pip install -r requirements.txt`. Ensure you use Python 3.10+.
-   - Frontend: `cd dashboard` and `npm install`.
-3. **Write tests:** If you've added code that should be tested, add tests to the `tests/` directory.
-4. **Ensure the test suite passes:** Run `pytest` and `npm run lint`.
-5. **Format your code:** We use standard formatting tools (e.g., Black for Python, Prettier for TypeScript).
-6. **Open the PR:** Describe your changes thoroughly and link any relevant issues.
-
-## Development Setup
-Check out the Quickstart section in the [README.md](README.md) for detailed instructions on getting the stack running locally.
-
-## License
-By contributing to APIS, you agree that your contributions will be licensed under its MIT License.
+Dashboards must render missing data honestly, use typed API contracts and display failed jobs. Review `dashboard/AGENTS.md` and bundled framework documentation before changes. Keep simulations isolated and explicitly labeled. Do not publish empirical or human-study claims without independently reviewed primary evidence.

@@ -1,0 +1,17 @@
+**
+!backend/
+!backend/**
+!alembic/
+!alembic/**
+!alembic.ini
+!Dockerfile
+backend/tests/
+backend/data/
+backend/experiments/
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.db
+**/*.sqlite*
+**/*.pem
+**/*.key

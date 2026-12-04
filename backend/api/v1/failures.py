@@ -1,19 +1,30 @@
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
-from sqlalchemy.orm import Session
-from typing import List, Dict, Any, Optional
+import json
 from uuid import UUID
-from datetime import datetime, timezone
-
+from fastapi import APIRouter, Depends, HTTPException, Header, Query
+from pydantic import BaseModel
+from sqlalchemy.orm import Session, selectinload
 from backend.db.database import get_db
 from backend.models.models import (
-    FailurePattern, BenchmarkSuite, LivingBenchmarkCase, AnalysisJob,
-    PromptNamespace, PromptVersion
+    FailurePattern,
+    BenchmarkSuite,
+    LivingBenchmarkCase,
+    AnalysisJob,
+    PromptNamespace,
+    PromptVersion,
 )
 from backend.schemas.failures import (
-    FailurePatternOut, BenchmarkSuiteOut, LivingBenchmarkCaseOut,
-    AnalysisJobCreate, AnalysisJobOut, BenchmarkEvaluationRequest, BenchmarkEvaluationOut
+    FailurePatternOut,
+    BenchmarkSuiteOut,
+    LivingBenchmarkCaseOut,
+    AnalysisJobCreate,
+    AnalysisJobOut,
+    BenchmarkEvaluationRequest,
+    BenchmarkEvaluationOut,
 )
-from backend.services.async_worker import execute_analysis_job_sync
+from backend.services.jobs import enqueue
+from backend.services.benchmark_evaluator import evaluate_candidate_on_living_benchmark
+from backend.services.real_llm_engine import RealLLMExecutionEngine
+from backend.providers.execution import ProviderError
 
 router = APIRouter()
 
@@ -21,172 +32,146 @@ router = APIRouter()
 @router.post("/analyze", response_model=AnalysisJobOut, status_code=202)
 def enqueue_failure_analysis(
     payload: AnalysisJobCreate,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    idempotency_key: str | None = Header(default=None),
 ):
-    """Enqueues an asynchronous windowed failure analysis job with telemetry tracking."""
-    namespace = db.query(PromptNamespace).filter(PromptNamespace.id == payload.namespace_id).first()
-    if not namespace:
-        raise HTTPException(status_code=404, detail="Namespace not found")
-
-    job = AnalysisJob(
-        namespace_id=payload.namespace_id,
-        status="queued",
-        progress=0.0
-    )
-    db.add(job)
+    if not db.query(PromptNamespace).filter_by(id=payload.namespace_id).first():
+        raise HTTPException(404, "Namespace not found")
+    job = AnalysisJob(**payload.model_dump(), status="queued", progress=0)
+    task = enqueue(db, "analysis", job, idempotency_key)
     db.commit()
-    db.refresh(job)
-
-    # In production with Celery/Redis, this would be `.delay()`
-    # Using FastAPI BackgroundTasks for in-process async execution
-    def run_job(job_id: UUID):
-        from backend.db.database import SessionLocal
-        job_db = SessionLocal()
-        try:
-            execute_analysis_job_sync(job_id, job_db)
-        finally:
-            job_db.close()
-
-    background_tasks.add_task(run_job, job.id)
-    return job
+    return db.get(AnalysisJob, task.resource_id)
 
 
 @router.get("/jobs/{job_id}", response_model=AnalysisJobOut)
 def get_analysis_job_status(job_id: UUID, db: Session = Depends(get_db)):
-    """Polls real-time analysis pipeline telemetry and job status."""
-    job = db.query(AnalysisJob).filter(AnalysisJob.id == job_id).first()
+    job = db.query(AnalysisJob).filter_by(id=job_id).first()
     if not job:
-        raise HTTPException(status_code=404, detail="Analysis job not found")
+        raise HTTPException(404, "Analysis job not found")
     return job
 
 
-@router.get("/patterns", response_model=List[FailurePatternOut])
+@router.get("/patterns", response_model=list[FailurePatternOut])
 def list_failure_patterns(
-    namespace_id: Optional[UUID] = None,
-    demo: bool = Query(default=False, description="Include demo mode patterns"),
-    db: Session = Depends(get_db)
+    namespace_id: UUID | None = None,
+    demo: bool = False,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
 ):
-    """Lists validated failure patterns with HDBSCAN metrics and exemplar evidence."""
-    query = db.query(FailurePattern)
+    query = db.query(FailurePattern).filter(FailurePattern.is_demo == demo)
     if namespace_id:
-        query = query.filter(FailurePattern.namespace_id == namespace_id)
-    if not demo:
-        # Show production patterns, or fallback to demo if no production patterns exist yet
-        prod_count = query.filter(FailurePattern.is_demo == False).count()
-        if prod_count > 0:
-            query = query.filter(FailurePattern.is_demo == False)
-    return query.order_by(FailurePattern.recurrence_rate.desc(), FailurePattern.created_at.desc()).all()
+        query = query.filter_by(namespace_id=namespace_id)
+    return query.order_by(FailurePattern.created_at.desc()).offset(offset).limit(limit).all()
 
 
-@router.get("/benchmarks", response_model=List[BenchmarkSuiteOut])
+@router.get("/benchmarks", response_model=list[BenchmarkSuiteOut])
 def list_benchmark_suites(
-    namespace_id: Optional[UUID] = None,
-    demo: bool = Query(default=False),
-    db: Session = Depends(get_db)
+    namespace_id: UUID | None = None,
+    demo: bool = False,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
 ):
-    """Lists living benchmark suites with immutable version snapshots and 3-archetype cases."""
-    query = db.query(BenchmarkSuite)
+    query = (
+        db.query(BenchmarkSuite)
+        .options(selectinload(BenchmarkSuite.cases))
+        .filter(BenchmarkSuite.is_demo == demo)
+    )
     if namespace_id:
-        query = query.filter(BenchmarkSuite.namespace_id == namespace_id)
-    if not demo:
-        prod_count = query.filter(BenchmarkSuite.is_demo == False).count()
-        if prod_count > 0:
-            query = query.filter(BenchmarkSuite.is_demo == False)
-    return query.order_by(BenchmarkSuite.version_number.desc()).all()
+        query = query.filter_by(namespace_id=namespace_id)
+    return query.order_by(BenchmarkSuite.created_at.desc()).offset(offset).limit(limit).all()
+
+
+class CaseApproval(BaseModel):
+    expected: dict
+    assertion_type: str
+
+
+@router.patch("/benchmarks/cases/{case_id}/validate", response_model=LivingBenchmarkCaseOut)
+def validate_case(case_id: UUID, payload: CaseApproval, db: Session = Depends(get_db)):
+    from backend.schemas.evaluation_cases import validate_case_spec
+
+    case = db.query(LivingBenchmarkCase).filter_by(id=case_id).first()
+    if not case:
+        raise HTTPException(404, "Case not found")
+    if case.is_validated:
+        raise HTTPException(409, "Reviewed cases are immutable; create a new suite version")
+    try:
+        validate_case_spec(
+            {
+                "query": case.input_prompt,
+                "assertion_type": payload.assertion_type,
+                "expected": payload.expected,
+                "category": payload.expected.get("category"),
+            }
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    expected = {k: v for k, v in payload.expected.items() if k != "review_required"}
+    case.expected_output_criteria = json.dumps(expected, sort_keys=True)
+    case.assertion_type = payload.assertion_type
+    case.is_validated = True
+    case.validation_confidence = 1.0
+    db.commit()
+    db.refresh(case)
+    return case
 
 
 @router.post("/benchmarks/evaluate", response_model=BenchmarkEvaluationOut)
 def evaluate_prompt_on_benchmark_suite(
-    payload: BenchmarkEvaluationRequest,
-    db: Session = Depends(get_db)
+    payload: BenchmarkEvaluationRequest, db: Session = Depends(get_db)
 ):
-    """
-    Evaluates a candidate prompt version against an immutable living benchmark suite.
-    Demonstrates differential pass rate across Regression, Edge Case, and Hard Negative archetypes.
-    """
-    suite = db.query(BenchmarkSuite).filter(BenchmarkSuite.id == payload.suite_id).first()
-    if not suite:
-        raise HTTPException(status_code=404, detail="Benchmark suite not found")
+    suite = (
+        db.query(BenchmarkSuite)
+        .filter_by(id=payload.suite_id, namespace_id=payload.namespace_id)
+        .first()
+    )
+    version = (
+        db.query(PromptVersion)
+        .filter_by(id=payload.prompt_version_id, namespace_id=payload.namespace_id)
+        .first()
+    )
+    ns = db.query(PromptNamespace).filter_by(id=payload.namespace_id).first()
+    if not suite or not version or not ns:
+        raise HTTPException(404, "Suite and prompt must belong to the requested namespace")
+    provider = (ns.iteration_policy or {}).get("provider", "gemini")
+    try:
+        engine = RealLLMExecutionEngine(model_name=payload.model_name, provider=provider)
+        from backend.services.compiler import PromptCompilerService
 
-    prompt_version = db.query(PromptVersion).filter(PromptVersion.id == payload.prompt_version_id).first()
-    if not prompt_version:
-        raise HTTPException(status_code=404, detail="Prompt version not found")
-
-    cases = suite.cases
-    total_cases = len(cases)
-    if total_cases == 0:
-        return BenchmarkEvaluationOut(
-            suite_version=suite.version_number,
-            prompt_version_id=prompt_version.id,
-            total_cases=0,
-            passed_cases=0,
-            overall_pass_rate=100.0,
-            archetype_breakdown={},
-            case_results=[]
+        system, _ = PromptCompilerService.compile_messages(ns, version, None, "", db)
+        result = evaluate_candidate_on_living_benchmark(system, suite, engine)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except ProviderError as exc:
+        raise HTTPException(503, exc.code) from None
+    cases = {str(c.id): c for c in suite.cases}
+    breakdown = {}
+    records = []
+    for item in result["evidence"]:
+        case = cases[item["case_id"]]
+        group = breakdown.setdefault(case.archetype, {"passed": 0, "total": 0})
+        group["total"] += 1
+        group["passed"] += int(item["passed"])
+        records.append(
+            {
+                "case_id": case.id,
+                "archetype": case.archetype,
+                "passed": item["passed"],
+                "score": float(item["passed"]),
+                "actual_output": item["execution"]["response_text"],
+                "rationale": item["reason"],
+            }
         )
-
-    # Deterministic simulation based on prompt status (Active/Candidate scores higher on remediated cases)
-    is_candidate = (prompt_version.status == "candidate" or "v2" in prompt_version.version_string)
-    
-    passed_count = 0
-    case_results = []
-    archetype_stats = {
-        "regression": {"total": 0, "passed": 0},
-        "edge_case": {"total": 0, "passed": 0},
-        "hard_negative": {"total": 0, "passed": 0}
-    }
-
-    for c in cases:
-        archetype = c.archetype
-        if archetype not in archetype_stats:
-            archetype_stats[archetype] = {"total": 0, "passed": 0}
-        archetype_stats[archetype]["total"] += 1
-
-        # Candidates resolve regression and edge cases much better
-        if archetype == "regression":
-            passed = True if is_candidate else False
-            score = 0.96 if is_candidate else 0.42
-            rationale = "Candidate prompt adheres to multi-order entity constraints." if is_candidate else "Baseline prompt dropped secondary order tracking argument."
-        elif archetype == "edge_case":
-            passed = True if is_candidate else False
-            score = 0.91 if is_candidate else 0.55
-            rationale = "Candidate handled mixed cancelled state correctly." if is_candidate else "Baseline assumed all orders were active."
-        else: # hard_negative
-            passed = True
-            score = 0.94
-            rationale = "System correctly provided shipping policies without invoking unnecessary tools."
-
-        if passed:
-            passed_count += 1
-            archetype_stats[archetype]["passed"] += 1
-
-        case_results.append({
-            "case_id": c.id,
-            "archetype": archetype,
-            "passed": passed,
-            "score": score,
-            "actual_output": f"Simulated evaluation response for prompt version {prompt_version.version_string}",
-            "rationale": rationale
-        })
-
-    overall_pass_rate = round((passed_count / max(1, total_cases)) * 100.0, 1)
-
-    archetype_breakdown = {}
-    for arch, stats in archetype_stats.items():
-        rate = round((stats["passed"] / max(1, stats["total"])) * 100.0, 1)
-        archetype_breakdown[arch] = {
-            "total": stats["total"],
-            "passed": stats["passed"],
-            "pass_rate": rate
-        }
-
+    for group in breakdown.values():
+        group["pass_rate"] = 100 * group["passed"] / group["total"]
     return BenchmarkEvaluationOut(
         suite_version=suite.version_number,
-        prompt_version_id=prompt_version.id,
-        total_cases=total_cases,
-        passed_cases=passed_count,
-        overall_pass_rate=overall_pass_rate,
-        archetype_breakdown=archetype_breakdown,
-        case_results=case_results
+        prompt_version_id=version.id,
+        total_cases=result["total_count"],
+        passed_cases=result["passed_count"],
+        overall_pass_rate=result["overall_score"],
+        archetype_breakdown=breakdown,
+        case_results=records,
     )

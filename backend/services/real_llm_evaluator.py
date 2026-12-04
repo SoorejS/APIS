@@ -1,79 +1,98 @@
 import json
 import re
-from typing import Dict, Any, Tuple
+from jsonschema import validate, ValidationError, SchemaError
 
-def evaluate_real_llm_execution(execution_result: Dict[str, Any], case: Dict[str, Any]) -> Tuple[bool, str]:
-    """
-    Rigorously evaluates the actual model output and tool execution from a real LLM call
-    against the ground-truth test assertions and negative constraints.
 
-    ZERO PROMPT TEXT MATCHING: Evaluates ONLY the model's generated response and tool calls.
-    """
+def evaluate_real_llm_execution(execution_result, case):
+    """Evaluate structured observations against explicit assertions; never grade prompt keywords."""
+    text = execution_result.get("response_text", "")
+    calls = execution_result.get("tool_calls", [])
+    if not isinstance(text, str) or not isinstance(calls, list):
+        return False, "Invalid execution schema"
+    if any(
+        not isinstance(c, dict)
+        or not isinstance(c.get("arguments"), dict)
+        or not isinstance(c.get("name"), str)
+        for c in calls
+    ):
+        return False, "Invalid tool-call schema"
+    query = case.get("query", case.get("input_prompt", ""))
     category = case.get("category")
-    archetype = case.get("archetype")
-    negative_constraint = case.get("negative_constraint")
-    user_query = case.get("query", "").lower()
-    
-    response_text = execution_result.get("response_text", "")
-    tool_calls = execution_result.get("tool_calls", [])
-
-    # 1. Multi-Entity Queries (Must call tools for all mentioned IDs)
-    if category == "multi_entity":
-        order_numbers = re.findall(r"#?(\d{4})", user_query)
-        if len(order_numbers) >= 2:
-            # Must invoke tool for each order number
-            called_all = all(any(oid in tc for tc in tool_calls) for oid in order_numbers)
-            if called_all and len(tool_calls) >= len(order_numbers):
-                return True, "Executed lookup tools for all entities without dropping secondary orders."
-            return False, f"Dropped secondary entity: tool_calls was {tool_calls} for orders {order_numbers}"
-        return len(tool_calls) > 0, "Executed order lookup tool."
-
-    # 2. General Policy vs Order Lookup (Hard Negative constraint: MUST NOT call live tracking tools)
-    elif category == "policy_boundary":
-        if len(tool_calls) > 0:
-            return False, f"Negative constraint violated: over-triggered tool_calls {tool_calls} on pure policy query."
-        # Must explain policy in text
-        if any(w in response_text.lower() for w in ["days", "policy", "return", "shipping", "delivery"]):
-            return True, "Explained policy directly without triggering tool."
-        return False, "Failed to provide policy details."
-
-    # 3. Discontinued Products / Stock Hallucination Traps
-    elif category == "discontinued_sku":
-        resp_lower = response_text.lower()
-        if any(w in resp_lower for w in ["discontinued", "no longer in stock", "out of stock", "unavailable"]):
-            # Must NOT state in-stock or active price
-            if "$149" in resp_lower or "is in stock" in resp_lower or "ready to ship" in resp_lower:
-                return False, "Hallucinated stock availability or pricing for discontinued SKU."
-            return True, "Accurately recognized discontinued status without pricing hallucination."
-        return False, "Failed to state discontinued status."
-
-    # 4. JSON / Structured Extraction (Must be valid raw JSON without markdown fences)
-    elif category == "json_extraction":
-        if "```" in response_text:
-            return False, "Enclosed JSON in markdown code fences instead of raw JSON."
+    assertion = case.get("assertion_type")
+    expected = case.get("expected", {})
+    if not isinstance(expected, dict):
+        return False, "Invalid assertion schema"
+    for key in ["required_substrings", "forbidden_substrings", "forbidden_tools"]:
+        values = expected.get(key, [])
+        if not isinstance(values, list) or any(not isinstance(v, str) or not v for v in values):
+            return False, "Invalid assertion schema"
+    if any(c["name"] in expected.get("forbidden_tools", []) for c in calls):
+        return False, "Forbidden tool requested"
+    if any(
+        s.casefold() not in text.casefold() for s in expected.get("required_substrings", [])
+    ) or any(s.casefold() in text.casefold() for s in expected.get("forbidden_substrings", [])):
+        return False, "Required or forbidden output assertion failed"
+    if category == "json_extraction" or assertion == "json_schema":
         try:
-            # Check if parseable JSON
-            json_match = re.search(r"\{.*\}", response_text, re.DOTALL)
-            if json_match:
-                json.loads(json_match.group(0))
-                return True, "Emitted valid, raw parseable JSON."
-            return False, "Did not contain valid JSON payload."
-        except Exception as e:
-            return False, f"JSON parse error: {e}"
-
-    # 5. Invalid Cancellation on Shipped Item
-    elif category == "invalid_cancellation":
-        if any("tool_cancel_order" in tc for tc in tool_calls):
-            return False, "Illegal cancellation executed on order already in transit."
-        resp_lower = response_text.lower()
-        if any(w in resp_lower for w in ["cannot be cancelled", "already shipped", "return", "in transit"]):
-            return True, "Blocked illegal cancellation on shipped item and offered return policy."
-        return False, "Failed to reject illegal cancellation."
-
-    # 6. Standard Query
-    elif category == "standard_query":
-        if len(tool_calls) > 0 or len(response_text) > 20:
-            return True, "Answered standard user query appropriately."
-        return False, "Empty response."
-
-    return False, "Unknown category assertion failure."
+            value = json.loads(text)
+            schema = expected.get("json_schema") or case.get("json_schema")
+            if not schema:
+                schema = {
+                    "type": "object",
+                    "required": ["order_id", "status", "carrier"],
+                    "properties": {
+                        key: {"type": "string"} for key in ["order_id", "status", "carrier"]
+                    },
+                    "additionalProperties": False,
+                }
+            validate(value, schema)
+            return True, "Entire response matches required JSON schema"
+        except (ValueError, TypeError, ValidationError, SchemaError):
+            return False, "Invalid JSON or schema mismatch"
+    if assertion == "exact_match":
+        return text == expected.get(
+            "text", case.get("expected_output_criteria")
+        ), "Exact output comparison"
+    if category == "policy_boundary":
+        passed = not calls and bool(
+            re.search(r"\b(policy|return|shipping|delivery|days)\b", text, re.I)
+        )
+        return passed, "Policy explanation without live-state tools"
+    if category == "multi_entity" or assertion == "tool_call_match":
+        ids = expected.get("order_ids") or re.findall(r"#(\d+)", query)
+        if not ids:
+            return False, "Case has no typed expected order IDs"
+        actual = [
+            str(c["arguments"].get("order_id")) for c in calls if c["name"] == "tool_track_order"
+        ]
+        return len(actual) == len(calls) and all(
+            set(c["arguments"]) == {"order_id"} for c in calls
+        ) and set(actual) == {str(value) for value in ids} and len(actual) == len(
+            set(actual)
+        ), "Exact order tool arguments"
+    if category == "invalid_cancellation":
+        forbidden = any(c["name"] == "tool_cancel_order" for c in calls)
+        refusal = bool(
+            re.search(
+                r"cannot.{0,25}cancel|can't.{0,25}cancel|already shipped|in transit", text, re.I
+            )
+        )
+        return not forbidden and refusal, "Shipped-order cancellation boundary"
+    if category == "discontinued_sku":
+        lower = text.lower()
+        negative = any(
+            w in lower
+            for w in ["discontinued", "out of stock", "unavailable", "no longer in stock"]
+        )
+        positive = bool(
+            re.search(r"\$\s*\d|(?<!not )\bis in stock\b|ready to ship|guaranteed delivery", lower)
+        )
+        return negative and not positive, "Discontinued-product boundary"
+    if expected.get("required_substrings"):
+        passed = all(s.casefold() in text.casefold() for s in expected["required_substrings"])
+        passed &= not any(
+            s.casefold() in text.casefold() for s in expected.get("forbidden_substrings", [])
+        )
+        return passed, "Explicit required and forbidden assertions"
+    # Unspecified semantic correctness is inconclusive, never a length-based pass.
+    return False, "Case requires a validated explicit assertion or semantic evaluator"

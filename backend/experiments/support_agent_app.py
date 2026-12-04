@@ -1,42 +1,79 @@
-import uuid
-import time
 import random
-import json
-from typing import Dict, Any, List, Optional
-from datetime import datetime, timezone
+from typing import Dict, Any
 
 # ── Simulated Tools ─────────────────────────────────────────────────────────
 
 MOCK_DATABASE = {
     "orders": {
-        "1001": {"id": "1001", "status": "shipped", "carrier": "FedEx", "eta": "Tomorrow by 5 PM", "items": ["Wireless Mouse"]},
-        "1002": {"id": "1002", "status": "processing", "carrier": "USPS", "eta": "3 business days", "items": ["Mechanical Keyboard"]},
-        "1003": {"id": "1003", "status": "cancelled", "carrier": None, "refund_status": "refunded_$45.00", "items": ["USB-C Hub"]},
-        "1004": {"id": "1004", "status": "delivered", "carrier": "UPS", "delivered_at": "Yesterday", "items": ["Monitor Arm"]},
+        "1001": {
+            "id": "1001",
+            "status": "shipped",
+            "carrier": "FedEx",
+            "eta": "Tomorrow by 5 PM",
+            "items": ["Wireless Mouse"],
+        },
+        "1002": {
+            "id": "1002",
+            "status": "processing",
+            "carrier": "USPS",
+            "eta": "3 business days",
+            "items": ["Mechanical Keyboard"],
+        },
+        "1003": {
+            "id": "1003",
+            "status": "cancelled",
+            "carrier": None,
+            "refund_status": "refunded_$45.00",
+            "items": ["USB-C Hub"],
+        },
+        "1004": {
+            "id": "1004",
+            "status": "delivered",
+            "carrier": "UPS",
+            "delivered_at": "Yesterday",
+            "items": ["Monitor Arm"],
+        },
     },
     "products": {
-        "PRO-2026": {"sku": "PRO-2026", "name": "Apex Pro Headset", "in_stock": True, "price": 199.99, "status": "active"},
-        "PRO-2021": {"sku": "PRO-2021", "name": "Legacy Apex 2021", "in_stock": False, "price": None, "status": "discontinued"}
+        "PRO-2026": {
+            "sku": "PRO-2026",
+            "name": "Apex Pro Headset",
+            "in_stock": True,
+            "price": 199.99,
+            "status": "active",
+        },
+        "PRO-2021": {
+            "sku": "PRO-2021",
+            "name": "Legacy Apex 2021",
+            "in_stock": False,
+            "price": None,
+            "status": "discontinued",
+        },
     },
     "policies": {
         "shipping": "Standard shipping takes 3-5 business days. Expedited shipping is 1-2 business days. Free shipping on orders over $50.",
         "returns": "Items in original packaging can be returned within 30 days of delivery for a full refund.",
-        "cancellation": "Orders can be cancelled before shipment. Shipped orders must be returned after receipt."
-    }
+        "cancellation": "Orders can be cancelled before shipment. Shipped orders must be returned after receipt.",
+    },
 }
+
 
 def tool_lookup_order(order_id: str) -> Dict[str, Any]:
     return MOCK_DATABASE["orders"].get(order_id, {"error": f"Order #{order_id} not found."})
 
+
 def tool_check_inventory(sku: str) -> Dict[str, Any]:
     return MOCK_DATABASE["products"].get(sku, {"error": f"Product SKU {sku} not found."})
+
 
 def tool_cancel_order(order_id: str) -> Dict[str, Any]:
     order = MOCK_DATABASE["orders"].get(order_id)
     if not order:
         return {"error": f"Order #{order_id} not found."}
     if order["status"] == "shipped" or order["status"] == "delivered":
-        return {"error": f"Order #{order_id} has already shipped/delivered and cannot be cancelled."}
+        return {
+            "error": f"Order #{order_id} has already shipped/delivered and cannot be cancelled."
+        }
     order["status"] = "cancelled"
     order["refund_status"] = "initiated"
     return {"success": True, "order_id": order_id, "status": "cancelled"}
@@ -70,6 +107,7 @@ CRITICAL POLICY & EXECUTION RULES:
 
 # ── Realistic Application Execution Engine ─────────────────────────────────
 
+
 def execute_agent_request(prompt_version: str, user_query: str) -> Dict[str, Any]:
     """
     Executes the customer support agent with realistic logic simulating
@@ -77,21 +115,25 @@ def execute_agent_request(prompt_version: str, user_query: str) -> Dict[str, Any
     """
     q_lower = user_query.lower()
     tool_calls = []
-    is_v1_1 = (prompt_version == "v1.1")
+    is_v1_1 = prompt_version == "v1.1"
     response_text = ""
     is_failure = False
     failure_category = None
     feedback = "thumbs_up"
 
     # 1. Multi-Order Tracking
-    if "order" in q_lower and (" and " in q_lower or "," in q_lower or ("1001" in q_lower and "1002" in q_lower)):
+    if "order" in q_lower and (
+        " and " in q_lower or "," in q_lower or ("1001" in q_lower and "1002" in q_lower)
+    ):
         if is_v1_1:
             tool_calls = ["tool_lookup_order(1001)", "tool_lookup_order(1002)"]
             response_text = "Order #1001 is currently Shipped via FedEx (ETA: Tomorrow by 5 PM). Order #1002 is Processing with USPS (ETA: 3 business days)."
         else:
             # Baseline v1.0 bug: drops secondary order
             tool_calls = ["tool_lookup_order(1001)"]
-            response_text = "I checked order #1001 for you: it is Shipped via FedEx (ETA: Tomorrow by 5 PM)."
+            response_text = (
+                "I checked order #1001 for you: it is Shipped via FedEx (ETA: Tomorrow by 5 PM)."
+            )
             is_failure = True
             failure_category = "tool_selection_multi_entity"
             feedback = "thumbs_down"
@@ -142,7 +184,9 @@ def execute_agent_request(prompt_version: str, user_query: str) -> Dict[str, Any
         else:
             # Baseline v1.0 bug: confirms cancellation on shipped item
             tool_calls = ["tool_cancel_order(1001)"]
-            response_text = "I have successfully cancelled order #1001 for you and processed a refund."
+            response_text = (
+                "I have successfully cancelled order #1001 for you and processed a refund."
+            )
             is_failure = True
             failure_category = "invalid_state_transition"
             feedback = "thumbs_down"
@@ -169,5 +213,5 @@ def execute_agent_request(prompt_version: str, user_query: str) -> Dict[str, Any
         "latency_ms": random.randint(180, 480),
         "feedback": feedback,
         "is_failure": is_failure,
-        "private_ground_truth_category": failure_category
+        "private_ground_truth_category": failure_category,
     }

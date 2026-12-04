@@ -1,43 +1,20 @@
-# APIS V2 — Research Experiment Reproducibility Guide
-**Protocol Version:** APIS Research Spec v2.0-rc  
-**Last Verified:** August 20, 2026
+# Reproducibility
 
----
+Use Python 3.13 with the exact runtime pins in `backend/requirements.txt`; install test tools from `backend/requirements-dev.txt`. Use Node 24 and dashboard `npm ci`. CI runs isolated backend tests, populated SQLite migration upgrades/downgrades, dashboard lint/types/build, dependency audits and a separate PostgreSQL test job.
 
-## 1. Environment & Dependencies
+Create separate reviewed dataset documents with `{ "version": "name", "cases": [...], "sha256": "..." }`. Each case needs a unique query and explicit structured assertions. The hash is SHA-256 of `json.dumps(cases, sort_keys=True, ensure_ascii=False).encode()`. Each set needs at least five cases; use larger, domain-representative samples for empirical claims. Validation and final test queries must be disjoint. Review paraphrase, entity and template leakage independently.
 
-- **OS:** Windows 10/11 / Linux x86_64 / macOS Darwin
-- **Python:** Python 3.11+ (Tested on Python 3.13.5)
-- **Node.js:** Node 20.x+ / Next.js 16.x
-- **Key Python Packages:** `fastapi`, `sqlalchemy`, `scipy`, `numpy`, `hdbscan`, `scikit-learn`, `pytest`, `httpx`
-
----
-
-## 2. Dataset Cryptographic Integrity
-
-- **Holdout A Manifest:** `backend/data/holdout_manifest.json`
-- **SHA-256 Hash:** `aea267054e7e52e22ba691ad0f159b39e0c055cc3436b3fd85236a980749baaa`
-- **Sample Counts:** Holdout A ($N=250$), Holdout B ($N=250$), Living Benchmark ($N=51$).
-
----
-
-## 3. Reproduction Commands
+Save baseline and preselected candidate prompt text in separate files. Run:
 
 ```bash
-# 1. Run full statistical audit and recomputation
-python -m backend.services.audit_engine
-
-# 2. Run one-click end-to-end experiment replication
-python -m backend.experiments.reproduce_real_llm_experiment
-
-# 3. Run complete multi-run, ablation, and human eval experiment
-python -m backend.experiments.run_real_llm_experiment
+python -m backend.experiments.run_real_llm_experiment --baseline baseline.txt --candidate candidate.txt --validation validation.json --test-set final-test.json --output evidence/run-001.json --provider openai --live
+python -m backend.experiments.reproduce_real_llm_experiment evidence/run-001.json
+python -m backend.services.audit_engine --evidence evidence/run-001.json --output evidence/audit-001.json
+python -m backend.experiments.human_eval evidence/run-001.json evidence/study-001
 ```
 
----
+Use `--simulation` instead of `--live` only for a simulator exercise. Simulation evidence is explicitly labeled; it does not substantiate model performance. The historical score tables are not reproduction targets. Evidence paths are write-once; choose a new path per run.
 
-## 4. Expected Outputs
+Reconciliation recomputes assertions, counts, deltas and statistics from saved outputs and fails on discrepancies. It establishes arithmetic consistency, not that provider requests or human participation occurred. The audit reports unverifiable claims as inconclusive. Keep provider billing/request evidence independently. Share only `reviewer_packet.json` with reviewers; keep the private treatment allocation inaccessible to them. Collect independent ratings and compute agreement from actual records before claiming a human study.
 
-- **Holdout A Pass Rate:** Baseline $35.6\%$ ($89/250$) $\rightarrow$ Winner $53.6\%$ ($134/250$) ($\Delta = +18.0\%$).
-- **McNemar Chi-Square:** $\chi^2 = 31.738$, $p = 1.76 \times 10^{-8}$ (**Statistically Significant**).
-- **95% Bootstrap Paired CI:** $[12.4\%, 23.6\%]$ percentage points improvement.
+Run local regression checks with `python -m pytest backend/tests`. Tests blank real credentials, use temporary database engines and mocked provider transports. Passing tests establishes behavior under those controlled conditions, not live provider availability, empirical model quality or deployment reliability.

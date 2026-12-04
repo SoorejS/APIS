@@ -1,3 +1,5 @@
+> HISTORICAL / UNVALIDATED: This document predates the audit remediation. Performance, uptime, production deployment and human-study claims below are unsupported simulation-era material. Do not use them as current product or resume claims. Current behavior and evidence requirements are in README.md, BENCHMARKS.md and REPRODUCIBILITY.md.
+
 # APIS Experimental Results
 
 This report documents controlled benchmark experiments comparing the unoptimized **Static Prompt Baseline** against the **APIS Adaptive Prompt** across three distinct production domains. All metrics are empirically measured and gated by regression safety checks.

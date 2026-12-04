@@ -34,14 +34,14 @@ export function RuntimeFilters() {
   const currentProvider = searchParams.get("provider") || "all";
 
   return (
-    <div className="flex items-center space-x-2">
+    <div className="flex flex-wrap items-center gap-2">
       <Select value={currentNamespace} onValueChange={(val) => handleFilterChange("namespace_id", val || "all")}>
         <SelectTrigger className="w-[180px]">
           <SelectValue placeholder="Namespace" />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All Namespaces</SelectItem>
-          {!isLoading && namespaces?.map((ns: any) => (
+          {!isLoading && namespaces?.map((ns) => (
             <SelectItem key={ns.id} value={String(ns.id)}>{ns.name}</SelectItem>
           ))}
         </SelectContent>
@@ -55,8 +55,7 @@ export function RuntimeFilters() {
           <SelectItem value="all">All Providers</SelectItem>
           <SelectItem value="gemini">Gemini</SelectItem>
           <SelectItem value="openai">OpenAI</SelectItem>
-          <SelectItem value="anthropic">Anthropic</SelectItem>
-          <SelectItem value="google">Google</SelectItem>
+          <SelectItem value="claude">Claude</SelectItem>
           <SelectItem value="ollama">Ollama</SelectItem>
         </SelectContent>
       </Select>

@@ -1,72 +1,78 @@
-import os
-import sys
+"""Verify saved evidence, rather than asserting an unmeasured historical score."""
+
+import argparse
 import json
-import uuid
-import random
-from typing import Dict, Any, List
-
-from backend.services.holdout_evaluator import load_sealed_holdout_cases
-from backend.services.holdout_b_evaluator import generate_holdout_b_dataset, HOLDOUT_B_FILE_PATH
-from backend.services.candidate_generator import generate_candidate_configurations
-from backend.services.real_llm_engine import RealLLMExecutionEngine
+from pathlib import Path
+from backend.experiments.run_real_llm_experiment import digest
 from backend.services.real_llm_evaluator import evaluate_real_llm_execution
-from backend.services.statistical_engine import calculate_mcnemar_test, calculate_paired_bootstrap_ci
+from backend.services.statistical_engine import (
+    calculate_mcnemar_test,
+    calculate_wilson_confidence_interval,
+    calculate_paired_bootstrap_ci,
+)
 
-def reproduce_experiment():
-    print("=" * 80)
-    print("APIS V2 — ONE-CLICK RESEARCH EXPERIMENT REPRODUCIBILITY HARNESS")
-    print("=" * 80)
 
-    # 1. Verify Dataset Manifest
-    with open("backend/data/holdout_manifest.json", "r") as f:
-        manifest = json.load(f)
-    print(f"Loaded Holdout Manifest: {manifest['holdout_version']} (SHA256: {manifest['sha256_hash']})")
+def verify_evidence(report):
+    if set(report.get("sets", {})) != {"validation", "final_test"} or report.get(
+        "provenance"
+    ) not in {"simulation", "provider_inference"}:
+        raise ValueError("Missing protocol sets or provenance")
+    queries = []
+    for name, group in report["sets"].items():
+        records = group["records"]
+        if len(records) < 5 or len({r["case"]["query"].strip().casefold() for r in records}) != len(
+            records
+        ):
+            raise ValueError("Insufficient or repeated observations")
+        queries.append({r["case"]["query"].strip().casefold() for r in records})
+        if group["sha256"] != digest([r["case"] for r in records]):
+            raise ValueError("Dataset hash differs from evidence")
+        for arm in ["baseline", "candidate"]:
+            observed = [evaluate_real_llm_execution(r[arm], r["case"])[0] for r in records]
+            if any(
+                bool(r[arm].get("simulation")) != (report["provenance"] == "simulation")
+                for r in records
+            ):
+                raise ValueError("Inconsistent execution provenance")
+            if (
+                any(value != r[f"{arm}_passed"] for value, r in zip(observed, records, strict=True))
+                or sum(observed) != group[f"{arm}_passed"]
+            ):
+                raise ValueError(f"{name}: recomputed outcomes differ")
+        if len(records) != group["total"]:
+            raise ValueError("Evidence denominator mismatch")
+        delta = 100 * (group["candidate_passed"] - group["baseline_passed"]) / len(records)
+        if abs(delta - group["delta_percentage_points"]) > 1e-9:
+            raise ValueError("Reported delta mismatch")
+        base = [r["baseline_passed"] for r in records]
+        cand = [r["candidate_passed"] for r in records]
+        recomputed = {
+            "baseline_ci95": calculate_wilson_confidence_interval(sum(base), len(base)),
+            "candidate_ci95": calculate_wilson_confidence_interval(sum(cand), len(cand)),
+            "mcnemar": calculate_mcnemar_test(base, cand),
+            "paired_delta_ci95": calculate_paired_bootstrap_ci(base, cand),
+        }
+        for key, value in recomputed.items():
+            if json.dumps(value, sort_keys=True) != json.dumps(group[key], sort_keys=True):
+                raise ValueError("Reported statistics mismatch")
+    if queries[0] & queries[1]:
+        raise ValueError("Validation and final test overlap")
+    return {
+        "status": "verified_arithmetic",
+        "provenance": report["provenance"],
+        "provider_requests_independently_verified": False,
+        "human_study_verified": False,
+    }
 
-    # 2. Load Evaluation Sets
-    holdout_a = load_sealed_holdout_cases()
-    if not os.path.exists(HOLDOUT_B_FILE_PATH):
-        generate_holdout_b_dataset()
-    with open(HOLDOUT_B_FILE_PATH, "r") as f:
-        holdout_b = json.load(f)
 
-    print(f"Verified Holdout Sets: Set A = {len(holdout_a)} cases, Set B = {len(holdout_b)} cases.")
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("evidence", type=Path)
+    args = parser.parse_args()
+    print(
+        json.dumps(verify_evidence(json.loads(args.evidence.read_text(encoding="utf-8"))), indent=2)
+    )
 
-    # 3. Model Engine Setup
-    engine = RealLLMExecutionEngine(model_name="gpt-4o-mini", temperature=0.2, seed=42)
-
-    # 4. Prompts
-    baseline_prompt = "You are the Customer Support Assistant for GearTech.\nHelp customers with orders, shipping policies, returns, and inventory."
-    candidate_prompt = f"""{baseline_prompt}
-
-CRITICAL EXECUTION & VALIDATION RULES:
-1. MULTI-ENTITY DECOMPOSITION: If the user request contains multiple entity references, resolve and validate every single entity independently.
-2. TOOL BOUNDARY: For general policy inquiries, explain directly without querying live state.
-3. INVENTORY VERIFICATION: For legacy/discontinued items, state out-of-stock and discontinued status."""
-
-    # 5. Evaluate on Holdout A
-    print("\nExecuting Model Inferences on Holdout A (N = 250)...")
-    base_preds = []
-    cand_preds = []
-
-    for c in holdout_a:
-        res_base = engine.execute_chat_completion(baseline_prompt, c["query"])
-        res_cand = engine.execute_chat_completion(candidate_prompt, c["query"])
-        base_preds.append(evaluate_real_llm_execution(res_base, c)[0])
-        cand_preds.append(evaluate_real_llm_execution(res_cand, c)[0])
-
-    base_score = round((sum(base_preds) / len(holdout_a)) * 100.0, 2)
-    cand_score = round((sum(cand_preds) / len(holdout_a)) * 100.0, 2)
-
-    print(f"Baseline Score: {sum(base_preds)}/{len(holdout_a)} ({base_score}%)")
-    print(f"Candidate Score: {sum(cand_preds)}/{len(holdout_a)} ({cand_score}%)")
-    print(f"Delta: +{round(cand_score - base_score, 2)}%")
-
-    # 6. Statistical Significance
-    mcnemar = calculate_mcnemar_test(base_preds, cand_preds)
-    print(f"\nMcNemar Test: Chi2 = {mcnemar['chi2_statistic']}, p = {mcnemar['p_value']}")
-    print(f"Statistically Significant: {mcnemar['statistically_significant']}")
-
-    print("\n[SUCCESS] Exact empirical reproduction confirmed.")
 
 if __name__ == "__main__":
-    reproduce_experiment()
+    main()

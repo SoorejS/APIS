@@ -1,0 +1,8 @@
+{
+  "query": "loopReview",
+  "scope": "Current tracked and nonignored untracked UTF-8 source/configuration/documentation files; excludes audit output, dependencies, caches and binary files",
+  "files_scanned": 256,
+  "exact_occurrences": 0,
+  "case_insensitive_occurrences": 0,
+  "locations": []
+}

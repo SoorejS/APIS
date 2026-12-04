@@ -3,7 +3,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { PromptDiff } from "./prompt-diff";
-import { CheckCircle2, GitCommit, GitMerge, AlertCircle, ArrowRight } from "lucide-react";
+import { CheckCircle2, GitCommit, AlertCircle } from "lucide-react";
 import { usePrompts } from "@/hooks/use-dashboard";
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -43,7 +43,7 @@ export function PromptTimeline() {
         </div>
         <h3 className="text-lg font-semibold mb-1">No prompt evolution history</h3>
         <p className="text-sm text-muted-foreground max-w-sm mx-auto">
-          No adaptive iterations found. The system will automatically generate candidate versions when enough feedback is collected.
+          No prompt versions found. Create an initial prompt above. Automatic iteration requires an enabled namespace policy and sufficient trusted feedback.
         </p>
       </div>
     );
@@ -51,7 +51,7 @@ export function PromptTimeline() {
 
   return (
     <div className="space-y-8 pl-4 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-muted-foreground/20 before:to-transparent">
-      {versions.map((v: any, index: number) => (
+      {versions.map((v) => (
         <div key={v.id} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
           {/* Timeline Icon */}
           <div className="flex items-center justify-center w-10 h-10 rounded-full border-4 border-background bg-muted text-muted-foreground shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 absolute left-0 md:left-1/2 -translate-x-1/2 z-10">
@@ -85,7 +85,7 @@ export function PromptTimeline() {
                       <div className="space-y-2">
                         <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Benchmark Delta</h4>
                         <div className="grid grid-cols-3 gap-2">
-                          {v.deltas.map((m: any) => (
+                          {v.deltas.map((m) => (
                             <div key={m.label} className="p-2 bg-muted/50 rounded text-center">
                               <div className="text-xs text-muted-foreground">{m.label}</div>
                               <div className={cn("text-sm font-bold", m.trend === "up" && m.label !== "Thumbs Down" && m.label !== "Latency" ? "text-emerald-500" : m.trend === "down" && (m.label === "Thumbs Down" || m.label === "Latency") ? "text-emerald-500" : m.trend === "neutral" ? "text-amber-500" : "text-red-500")}>

@@ -3,7 +3,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle2, Circle, AlertCircle, ArrowRight } from "lucide-react";
+import { CheckCircle2, Circle, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCanary } from "@/hooks/use-dashboard";
 import { useSearchParams } from "next/navigation";
@@ -36,7 +36,7 @@ export function RolloutState() {
   if (error || !deployments) return null;
 
   // Find the first active/in-progress rollout to highlight
-  const activeRollout = deployments.find((d: any) => d.status === "canary") || deployments[0];
+  const activeRollout = deployments.find((d) => d.status === "canary") || deployments[0];
 
   if (!activeRollout) {
     return <div className="text-muted-foreground">No active rollouts matching filters.</div>;
@@ -86,7 +86,7 @@ export function RolloutState() {
           <div className="absolute top-5 left-6 h-0.5 bg-primary z-0 transition-all duration-500" style={{ width: `${currentPct}%`, backgroundColor: isFailed ? 'hsl(var(--destructive))' : 'hsl(var(--primary))' }}></div>
           
           <div className="flex justify-between relative z-10">
-            {phases.map((phase, index) => (
+            {phases.map((phase) => (
               <div key={phase.name} className="flex flex-col items-center gap-2">
                 <div className={cn(
                   "w-10 h-10 rounded-full flex items-center justify-center border-4 border-background transition-colors",

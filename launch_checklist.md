@@ -1,3 +1,5 @@
+> HISTORICAL / UNVALIDATED: This document predates the audit remediation. Performance, uptime, production deployment and human-study claims below are unsupported simulation-era material. Do not use them as current product or resume claims. Current behavior and evidence requirements are in README.md, BENCHMARKS.md and REPRODUCIBILITY.md.
+
 # APIS Launch Checklist
 
 Follow this checklist to maximize your visibility when pushing APIS to the public, GitHub, and your professional network.

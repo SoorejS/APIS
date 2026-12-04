@@ -1,8 +1,6 @@
 "use client";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { formatDistanceToNow } from "date-fns";
 import { useRecentActivity } from "@/hooks/use-dashboard";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -60,7 +58,7 @@ export function RecentActivity() {
           {data.length === 0 ? (
             <div className="text-sm text-muted-foreground text-center py-4">No recent activity</div>
           ) : (
-            data.map((item: any) => (
+            data.map((item) => (
               <div key={item.id} className="flex items-start gap-4">
                 <div className={`flex h-10 w-10 items-center justify-center rounded-full border ${
                   item.status === "success" ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-500" :

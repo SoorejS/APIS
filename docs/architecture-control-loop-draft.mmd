@@ -1,0 +1,46 @@
+flowchart TB
+    observed["Recorded runtime observations and trusted feedback"]
+
+    subgraph iterative["Policy-driven iteration - automatic scheduling is opt-in"]
+        policy["Aggregate signals and check policy"]
+        revision["Generate one constrained prompt revision"]
+        paired["Execute active and candidate prompts<br/>Randomized A/B judge with strict score validation"]
+        decisionA{"Improves overall score<br/>without category regression?"}
+        policy --> revision --> paired --> decisionA
+    end
+
+    subgraph optimization["Operator-started analysis and optimization"]
+        analysis["Lexical features, HDBSCAN and model diagnosis"]
+        drafts["Draft benchmark assertions"]
+        review["Operator reviews and approves assertions"]
+        holdout["Operator registers an immutable holdout<br/>Used as selection validation"]
+        optimizer["Evaluate baseline and 1-5 generated candidates<br/>Reviewed benchmark, then registered holdout"]
+        decisionB{"Paired nonregression gates<br/>and quality-first ranking"}
+        analysis --> drafts --> review --> optimizer
+        holdout --> optimizer --> decisionB
+    end
+
+    observed --> policy
+    observed --> analysis
+    decisionA -->|"Approved"| canary10
+    decisionB -->|"Selected eligible candidate"| canary10
+    decisionA -->|"Rejected or inconclusive"| unchanged["Keep current active prompt"]
+    decisionB -->|"No eligible candidate"| unchanged
+
+    subgraph rollout["Shared CanaryService - observe every stage"]
+        canary10["10% candidate traffic"]
+        canary25["25% candidate traffic"]
+        canary50["50% candidate traffic"]
+        active["100% active<br/>Archive previous active prompt"]
+        canary10 -->|"Stage evidence passes"| canary25
+        canary25 -->|"Stage evidence passes"| canary50
+        canary50 -->|"Stage evidence passes"| active
+        rule["Each stage requires elapsed time,<br/>traffic in both arms and reviewed quality evidence<br/>Missing evidence keeps the stage pending"]
+        rule -.-> canary10
+        rule -.-> canary25
+        rule -.-> canary50
+    end
+
+    canary10 -->|"Observed regression"| rollback["Rollback candidate<br/>Keep previous active prompt"]
+    canary25 -->|"Observed regression"| rollback
+    canary50 -->|"Observed regression"| rollback

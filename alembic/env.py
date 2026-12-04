@@ -17,9 +17,22 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Override sqlalchemy.url from settings (reads .env)
-config.set_main_option("sqlalchemy.url", settings.SQLALCHEMY_DATABASE_URI)
+config.set_main_option("sqlalchemy.url", settings.SQLALCHEMY_DATABASE_URI.replace("%", "%%"))
 
 target_metadata = Base.metadata
+
+
+def compare_types(context, inspected_column, metadata_column, inspected_type, metadata_type):
+    # Old SQLite migrations used PostgreSQL UUID, reflected as NUMERIC. UUID binding is unchanged.
+    from sqlalchemy import Numeric, Uuid
+
+    if (
+        context.dialect.name == "sqlite"
+        and isinstance(inspected_type, Numeric)
+        and isinstance(metadata_type, Uuid)
+    ):
+        return False
+    return None
 
 
 def run_migrations_offline() -> None:
@@ -41,7 +54,12 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            render_as_batch=connection.dialect.name == "sqlite",
+            compare_type=compare_types,
+        )
         with context.begin_transaction():
             context.run_migrations()
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Activity, CheckCircle2, XCircle, ThumbsDown, Zap, Search } from "lucide-react";
+import { Activity, CheckCircle2, ThumbsDown, Zap } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useRuntimeMetrics } from "@/hooks/use-dashboard";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -61,9 +61,9 @@ export function RuntimeMetrics() {
           <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold text-emerald-500">{m.successRate.toFixed(1)}%</div>
+          <div className="text-2xl font-bold text-emerald-500">{m.successRate == null ? "No observations" : `${m.successRate.toFixed(1)}%`}</div>
           <p className="text-xs text-muted-foreground mt-1">
-            <span className="text-red-500 font-medium">{m.failureRate.toFixed(1)}%</span> failure rate
+            <span className="text-red-500 font-medium">{m.failureRate == null ? "—" : `${m.failureRate.toFixed(1)}%`}</span> failure rate
           </p>
         </CardContent>
       </Card>
@@ -75,7 +75,7 @@ export function RuntimeMetrics() {
         </CardHeader>
         <CardContent>
           <div className={`text-2xl font-bold ${m.thumbsDown > m.thumbsUp ? "text-amber-500" : ""}`}>
-            {m.totalRequests > 0 ? ((m.thumbsDown / (m.thumbsUp + m.thumbsDown || 1)) * 100).toFixed(1) : 0}%
+            {m.thumbsUp + m.thumbsDown > 0 ? `${((m.thumbsDown / (m.thumbsUp + m.thumbsDown)) * 100).toFixed(1)}%` : "No feedback"}
           </div>
           <p className="text-xs text-muted-foreground mt-1">
             {m.thumbsDown} negative signals
@@ -89,7 +89,7 @@ export function RuntimeMetrics() {
           <Zap className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold">{m.avgLatency}ms</div>
+          <div className="text-2xl font-bold">{m.avgLatency == null ? "No observations" : `${Math.round(m.avgLatency)}ms`}</div>
           <p className="text-xs text-muted-foreground mt-1">
             End-to-end execution
           </p>

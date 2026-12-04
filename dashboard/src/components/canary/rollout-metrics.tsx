@@ -32,17 +32,17 @@ export function RolloutMetrics() {
 
   if (error || !deployments) return null;
 
-  const activeRollout = deployments.find((d: any) => d.status === "canary") || deployments[0];
+  const activeRollout = deployments.find((d) => d.status === "canary") || deployments[0];
   
   // Build chart data from activeRollout metrics
-  const comparisonData = activeRollout?.metrics?.map((m: any) => ({
+  const comparisonData = activeRollout?.metrics?.map((m) => ({
     metric: m.name,
     baseline: parseFloat(m.baseline) || 0,
     candidate: parseFloat(m.current) || 0,
   })) || [];
 
-  const rolledBack = deployments.filter((d: any) => d.status === "rolled_back").slice(0, 5);
-  const promoted = deployments.filter((d: any) => d.status === "active").slice(0, 5);
+  const rolledBack = deployments.filter((d) => d.status === "rolled_back").slice(0, 5);
+  const promoted = deployments.filter((d) => d.status === "active").slice(0, 5);
 
   return (
     <div className="grid gap-4 md:grid-cols-2 mt-4">
@@ -82,7 +82,7 @@ export function RolloutMetrics() {
           </CardHeader>
           <CardContent>
             <div className="space-y-4 max-h-[160px] overflow-y-auto pr-2">
-              {rolledBack.length > 0 ? rolledBack.map((d: any) => (
+              {rolledBack.length > 0 ? rolledBack.map((d) => (
                 <div key={d.id} className="border-l-2 border-red-500 pl-4 py-1">
                   <div className="flex items-center justify-between mb-1">
                     <span className="font-semibold text-sm">{d.namespace} {d.version}</span>
@@ -103,7 +103,7 @@ export function RolloutMetrics() {
           </CardHeader>
           <CardContent>
             <div className="space-y-4 max-h-[160px] overflow-y-auto pr-2">
-              {promoted.length > 0 ? promoted.map((d: any) => (
+              {promoted.length > 0 ? promoted.map((d) => (
                 <div key={d.id} className="border-l-2 border-emerald-500 pl-4 py-1">
                   <div className="flex items-center justify-between mb-1">
                     <span className="font-semibold text-sm">{d.namespace} {d.version}</span>

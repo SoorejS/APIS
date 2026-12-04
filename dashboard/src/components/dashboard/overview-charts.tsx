@@ -1,7 +1,7 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis, BarChart, Bar, CartesianGrid, Legend } from "recharts";
+import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis, BarChart, Bar, CartesianGrid } from "recharts";
 import { useOverviewMetrics } from "@/hooks/use-dashboard";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -26,7 +26,7 @@ export function OverviewCharts() {
   const { requestsOverTime, providerDistribution } = data.charts;
 
   // Enhance provider distribution with colors
-  const providerDataWithColors = providerDistribution.map((p: any, i: number) => ({
+  const providerDataWithColors = providerDistribution.map((p, i: number) => ({
     ...p,
     fill: `var(--chart-${(i % 5) + 1})`
   }));
@@ -35,7 +35,7 @@ export function OverviewCharts() {
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-7 mt-4">
       <Card className="lg:col-span-4 transition-all duration-300 hover:shadow-md">
         <CardHeader>
-          <CardTitle>Requests Over Time (Last 7 Days)</CardTitle>
+          <CardTitle>Requests Over Time (Last 14 Days)</CardTitle>
         </CardHeader>
         <CardContent className="pl-2">
           <div className="h-[300px] w-full">

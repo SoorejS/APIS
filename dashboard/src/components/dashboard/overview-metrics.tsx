@@ -1,7 +1,7 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Activity, Database, ServerCrash, Zap, ArrowUpRight, ArrowDownRight, GitPullRequest } from "lucide-react";
+import { Activity, Database, ServerCrash, Zap, GitPullRequest } from "lucide-react";
 import { useOverviewMetrics } from "@/hooks/use-dashboard";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -54,7 +54,7 @@ export function OverviewMetrics() {
           <Zap className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold">{m.avgLatency}ms</div>
+          <div className="text-2xl font-bold">{m.avgLatency == null ? "No observations" : `${Math.round(m.avgLatency)}ms`}</div>
           <p className="text-xs text-muted-foreground flex items-center mt-1">
             Across all models
           </p>
@@ -112,7 +112,7 @@ export function OverviewMetrics() {
         <CardContent>
           <div className="text-2xl font-bold">{m.providerFallbacks}</div>
           <p className="text-xs text-muted-foreground flex items-center mt-1">
-            Last 24 hours
+            All retained observations
           </p>
         </CardContent>
       </Card>

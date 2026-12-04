@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { PromptTimeline } from "@/components/prompts/prompt-timeline";
 import { PromptFilters } from "@/components/prompts/prompt-filters";
+import { PromptSetup } from "@/components/prompts/prompt-setup";
 
 export default function PromptsPage() {
   return (
@@ -14,6 +15,7 @@ export default function PromptsPage() {
           <PromptFilters />
         </div>
 
+        <PromptSetup />
         <div className="mx-auto max-w-4xl pt-8">
           <PromptTimeline />
         </div>

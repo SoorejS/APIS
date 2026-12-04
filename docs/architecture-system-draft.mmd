@@ -1,0 +1,37 @@
+flowchart TB
+    operator["Operator / browser"]
+    client["Application / API client"]
+    google["Google OAuth"]
+
+    subgraph dashboard["Dashboard - Next.js 16 and React 19"]
+        ui["Dashboard UI and React Query<br/>Google session and operator allowlist"]
+        proxy["Server API proxy<br/>Checks session and request origin<br/>Keeps backend key on server"]
+        ui --> proxy
+    end
+
+    subgraph backend["Python backend - shared application code"]
+        api["FastAPI process<br/>Bearer auth, namespace roles, request budgets<br/>Admin, feedback, jobs and metrics endpoints"]
+        runtime["Runtime routing and prompt compilation<br/>Active prompt or stable canary bucket<br/>Canonical constraints and separate user data"]
+        worker["Separate worker process<br/>Analysis, iteration, evaluation and optimization<br/>Periodic drift and canary reconciliation"]
+        execution["Provider adapters and bounded HTTP execution<br/>Timeouts, concurrency and generation budgets"]
+        api --> runtime
+        runtime -->|"Registry and explicit configured fallback"| execution
+        worker -->|"Generation, diagnosis, judging and evaluation"| execution
+    end
+
+    db[("Shared SQL database<br/>PostgreSQL or SQLite<br/>Prompts, observations, feedback, evidence<br/>DurableTask queue, leases and rate budgets")]
+    providers["Configured model services<br/>OpenAI, Gemini, Claude, Ollama"]
+    logs["Structured request and task logs<br/>No external collector configured"]
+    migrations["Alembic and management commands<br/>Schema, SQLite backups and retention"]
+
+    operator --> ui
+    ui <-->|"Sign-in"| google
+    proxy -->|"Server bearer credential and hashed operator identity"| api
+    client -->|"Scoped bearer credential"| api
+    api <-->|"Application records and queued jobs"| db
+    runtime <-->|"Routing state and recorded attempts"| db
+    worker <-->|"Claim tasks, renew leases, persist results"| db
+    execution <-->|"Model requests and responses"| providers
+    api --> logs
+    worker --> logs
+    migrations --> db

@@ -42,7 +42,7 @@ export function DriftFilters() {
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All Namespaces</SelectItem>
-          {!isLoading && namespaces?.map((ns: any) => (
+          {!isLoading && namespaces?.map((ns) => (
             <SelectItem key={ns.id} value={String(ns.id)}>{ns.name}</SelectItem>
           ))}
         </SelectContent>

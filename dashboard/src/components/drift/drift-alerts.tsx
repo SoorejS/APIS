@@ -46,7 +46,7 @@ export function DriftAlerts() {
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
-          {alerts.length > 0 ? alerts.map((alert: any) => (
+          {alerts.length > 0 ? alerts.map((alert) => (
             <div key={alert.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 border rounded-lg bg-card hover:bg-muted/50 transition-colors">
               <div className="flex items-start gap-4">
                 <div className="mt-1">
